@@ -1,0 +1,6 @@
+py-cord
+requests
+Pillow
+numpy
+opencv-python
+# audioop
