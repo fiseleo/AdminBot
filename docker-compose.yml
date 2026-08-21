@@ -11,7 +11,11 @@ services:
       DISCORD_REDIRECT_URI: ${DISCORD_REDIRECT_URI}
       WEB_SECRET_KEY: ${WEB_SECRET_KEY}
       ADMIN_ROLE_NAME: ${ADMIN_ROLE_NAME:-admin}
+      MC_SERVER_HOST: ${MC_SERVER_HOST:-}
+      MC_SERVER_PORT: ${MC_SERVER_PORT:-25565}
     ports:
       - "8080:8080"
     volumes:
       - ./data:/app/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

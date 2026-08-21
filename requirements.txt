@@ -9,3 +9,5 @@ jinja2
 itsdangerous
 httpx
 python-multipart
+psutil
+mcstatus

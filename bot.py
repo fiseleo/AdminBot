@@ -7,6 +7,8 @@ import uuid
 import unicodedata
 import asyncio
 import uvicorn
+import psutil
+from mcstatus import JavaServer
 from discord.ext import commands, tasks
 import DownloadStudent
 import GuessStudent
@@ -29,6 +31,9 @@ intents = discord.Intents.default()
 intents.members = True
 intents.message_content = True
 bot = discord.Bot(intents=intents)
+
+MC_SERVER_HOST = os.environ.get("MC_SERVER_HOST", "").strip()
+MC_SERVER_PORT = int(os.environ.get("MC_SERVER_PORT", "25565") or 25565)
 
 # 儲存等待禁言的成員名單
 pending_timeouts = {}
@@ -371,6 +376,42 @@ async def on_message(message):
             # 遊戲結束，移除狀態
             active_games.pop(message.channel.id, None)
 
+@bot.slash_command(name="mc_status", description="查看 Minecraft 伺服器目前狀態")
+async def mc_status(ctx):
+    if not MC_SERVER_HOST:
+        await ctx.respond("尚未設定 Minecraft 伺服器位址，請聯絡管理員設定 MC_SERVER_HOST。", ephemeral=True)
+        return
+
+    await ctx.defer()
+
+    try:
+        server = JavaServer(MC_SERVER_HOST, MC_SERVER_PORT)
+        status = await server.async_status()
+    except Exception:
+        embed = discord.Embed(title="🎮 Minecraft 伺服器狀態", color=discord.Color.red())
+        embed.add_field(name="狀態", value="🔴 離線或無法連線", inline=False)
+        embed.set_footer(text=f"{MC_SERVER_HOST}:{MC_SERVER_PORT}")
+        await ctx.followup.send(embed=embed)
+        return
+
+    embed = discord.Embed(title="🎮 Minecraft 伺服器狀態", color=discord.Color.green())
+    embed.add_field(name="狀態", value="🟢 線上", inline=False)
+    embed.add_field(name="版本", value=status.version.name, inline=True)
+    embed.add_field(name="玩家", value=f"{status.players.online} / {status.players.max}", inline=True)
+    embed.add_field(name="延遲", value=f"{status.latency:.0f} ms", inline=True)
+
+    motd = status.motd.to_plain().strip()
+    if motd:
+        embed.add_field(name="MOTD", value=motd[:200], inline=False)
+
+    if status.players.sample:
+        names = ", ".join(p.name for p in status.players.sample[:10])
+        embed.add_field(name="線上玩家", value=names, inline=False)
+
+    embed.set_footer(text=f"{MC_SERVER_HOST}:{MC_SERVER_PORT}")
+    await ctx.followup.send(embed=embed)
+
+
 @bot.slash_command(name="rank", description="查看猜謎排行榜")
 async def rank(ctx):
     leaderboard = GuessRankSQL.get_leaderboard(10)
@@ -405,6 +446,73 @@ async def cancel_guess(ctx):
         await ctx.respond(f"🚫 已取消猜謎遊戲。正確答案是 **{answer}**。")
     else:
         await ctx.respond("這個頻道目前沒有進行中的猜謎遊戲。", ephemeral=True)
+
+
+def _read_cpu_temp():
+    try:
+        temps = psutil.sensors_temperatures()
+    except Exception:
+        return None
+    if not temps:
+        return None
+
+    # 優先使用常見的 CPU 封裝溫度感測器名稱
+    preferred_keys = ("coretemp", "k10temp", "cpu_thermal", "acpitz")
+    for key in preferred_keys:
+        entries = temps.get(key)
+        if entries:
+            return entries[0].current
+
+    for entries in temps.values():
+        if entries:
+            return entries[0].current
+    return None
+
+
+def _collect_system_status():
+    cpu_percent = psutil.cpu_percent(interval=1)
+    cpu_count = psutil.cpu_count() or 0
+    cpu_temp = _read_cpu_temp()
+
+    mem = psutil.virtual_memory()
+    disk = psutil.disk_usage("/")
+
+    return {
+        "cpu_percent": cpu_percent,
+        "cpu_count": cpu_count,
+        "cpu_temp": cpu_temp,
+        "mem_used_gb": mem.used / (1024 ** 3),
+        "mem_total_gb": mem.total / (1024 ** 3),
+        "mem_percent": mem.percent,
+        "disk_used_gb": disk.used / (1024 ** 3),
+        "disk_total_gb": disk.total / (1024 ** 3),
+        "disk_percent": disk.percent,
+    }
+
+
+@bot.slash_command(name="system_status", description="查看主機 CPU / 記憶體 / 硬碟使用狀況與溫度")
+@commands.has_role("admin")
+async def system_status(ctx):
+    await ctx.defer()
+
+    status = await bot.loop.run_in_executor(None, _collect_system_status)
+
+    embed = discord.Embed(title="🖥️ 主機狀態", color=discord.Color.blue())
+    cpu_value = f"{status['cpu_percent']}%（{status['cpu_count']} 核心）"
+    if status["cpu_temp"] is not None:
+        cpu_value += f"\n溫度：{status['cpu_temp']:.1f}°C"
+    embed.add_field(name="CPU", value=cpu_value, inline=True)
+    embed.add_field(
+        name="記憶體",
+        value=f"{status['mem_used_gb']:.1f} / {status['mem_total_gb']:.1f} GB（{status['mem_percent']}%）",
+        inline=True,
+    )
+    embed.add_field(
+        name="硬碟",
+        value=f"{status['disk_used_gb']:.1f} / {status['disk_total_gb']:.1f} GB（{status['disk_percent']}%）",
+        inline=True,
+    )
+    await ctx.followup.send(embed=embed)
 
 
 @bot.slash_command(name="restart", description="重新啟動機器人")
