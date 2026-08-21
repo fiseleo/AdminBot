@@ -209,3 +209,5 @@ TOKEN.txt
 *.json
 StudentPortraits/
 guess_rank.db
+panel.db
+/data/

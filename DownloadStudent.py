@@ -8,11 +8,12 @@ dataURLEN = "https://schaledb.com/data/en/students.json"
 dataURLKR = "https://schaledb.com/data/kr/students.json"
 dataURLJP = "https://schaledb.com/data/jp/students.json"
 dataURLTW = "https://schaledb.com/data/tw/students.json"
-PictureDIR = "StudentPortraits"
-TW_CACHE_PATH = "students_tw_cache.json"
-JP_CACHE_PATH = "students_jp_cache.json"
-EN_CACHE_PATH = "students_en_cache.json"
-KR_CACHE_PATH = "students_kr_cache.json"
+DATA_DIR = os.environ.get("DATA_DIR", ".")
+PictureDIR = os.path.join(DATA_DIR, "StudentPortraits")
+TW_CACHE_PATH = os.path.join(DATA_DIR, "students_tw_cache.json")
+JP_CACHE_PATH = os.path.join(DATA_DIR, "students_jp_cache.json")
+EN_CACHE_PATH = os.path.join(DATA_DIR, "students_en_cache.json")
+KR_CACHE_PATH = os.path.join(DATA_DIR, "students_kr_cache.json")
 if not os.path.exists(PictureDIR):
     os.makedirs(PictureDIR)
 

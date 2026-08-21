@@ -5,20 +5,30 @@ import os
 import audioop
 import uuid
 import unicodedata
+import asyncio
+import uvicorn
 from discord.ext import commands, tasks
 import DownloadStudent
 import GuessStudent
 import GuessRankSQL
-import betting_market
+from webpanel import config as webpanel_config
+from webpanel import db as webpanel_db
+from webpanel.server import create_app
 
-with open("TOKEN.txt", "r") as f:
-    TOKEN = f.read().strip()
+TOKEN = os.environ.get("DISCORD_TOKEN", "").strip()
+
+if not TOKEN and os.path.exists("TOKEN.txt"):
+    with open("TOKEN.txt", "r") as f:
+        TOKEN = f.read().strip()
 
 if not TOKEN:
-    print("No token found in TOKEN.txt")
+    print("No token found. Set the DISCORD_TOKEN environment variable or create TOKEN.txt")
     exit(1)
 
-bot = discord.Bot()
+intents = discord.Intents.default()
+intents.members = True
+intents.message_content = True
+bot = discord.Bot(intents=intents)
 
 # 儲存等待禁言的成員名單
 pending_timeouts = {}
@@ -26,57 +36,6 @@ pending_timeouts = {}
 active_games = {}
 should_restart = False
 
-
-def _to_unix_timestamp(source: datetime.datetime) -> int:
-    return int(source.replace(tzinfo=datetime.timezone.utc).timestamp())
-
-
-def build_bet_embed(bet: betting_market.Bet) -> discord.Embed:
-    embed = discord.Embed(title="🎰 賭盤資訊", description=bet.question, color=discord.Color.purple())
-    option_lines = []
-    for option in bet.options:
-        option_total = bet.option_totals.get(option, 0)
-        option_lines.append(f"**{option}**：{option_total} 分")
-    embed.add_field(name="選項", value="\n".join(option_lines), inline=False)
-    status_text = "開放下注" if bet.is_open else "已截止"
-    embed.add_field(name="狀態", value=status_text, inline=True)
-    embed.add_field(name="總獎池", value=f"{bet.total_pool} 分", inline=True)
-    if bet.close_time:
-        if bet.is_open and bet.close_time > datetime.datetime.utcnow():
-            embed.add_field(name="截止時間", value=f"<t:{_to_unix_timestamp(bet.close_time)}:R>", inline=False)
-        else:
-            embed.add_field(name="截止時間", value=f"<t:{_to_unix_timestamp(bet.close_time)}:F>", inline=False)
-    embed.set_footer(text=f"開盤管理員: {bet.created_by_name}")
-    return embed
-
-
-async def _send_bet_notification(channel_id: int, message: str) -> None:
-    channel = bot.get_channel(channel_id)
-    if channel is None:
-        try:
-            channel = await bot.fetch_channel(channel_id)
-        except Exception as err:
-            print(f"無法取得頻道 {channel_id} 發送賭盤通知: {err}")
-            return
-    try:
-        await channel.send(message)
-    except Exception as err:
-        print(f"發送賭盤通知失敗: {err}")
-
-
-@tasks.loop(seconds=30)
-async def bet_watchdog():
-    for bet in betting_market.list_active_bets():
-        if betting_market.auto_close_if_needed(bet):
-            await _send_bet_notification(
-                bet.channel_id,
-                f"⏰ 賭盤「{bet.question}」已自動截止下注，請管理員使用 /bet_resolve 結算。",
-            )
-
-
-@bet_watchdog.before_loop
-async def bet_watchdog_before_loop():
-    await bot.wait_until_ready()
 
 def normalize_answer(text: str) -> str:
     """Normalize user input and answers so stylistic punctuation differences still match.
@@ -122,8 +81,122 @@ def get_response_text(lang: str, key: str, **kwargs) -> str:
 async def on_ready():
     print(f"{bot.user} 已上線!")
     GuessRankSQL.init_db()
-    if not bet_watchdog.is_running():
-        bet_watchdog.start()
+    webpanel_db.init_db()
+    if not temp_voice_cleanup.is_running():
+        temp_voice_cleanup.start()
+
+
+@tasks.loop(seconds=60)
+async def temp_voice_cleanup():
+    for row in webpanel_db.list_temp_voice_channels():
+        guild = bot.get_guild(row["guild_id"])
+        channel = guild.get_channel(row["channel_id"]) if guild else None
+        if channel is None:
+            webpanel_db.remove_temp_voice_channel(row["channel_id"])
+            continue
+        if len(channel.members) == 0:
+            try:
+                await channel.delete(reason="臨時語音頻道無人使用，自動清除")
+            except Exception as err:
+                print(f"刪除臨時語音頻道失敗: {err}")
+            webpanel_db.remove_temp_voice_channel(row["channel_id"])
+
+
+@temp_voice_cleanup.before_loop
+async def temp_voice_cleanup_before_loop():
+    await bot.wait_until_ready()
+
+
+@bot.event
+async def on_voice_state_update(member, before, after):
+    if member.bot:
+        return
+
+    # 有人離開語音頻道時，如果那是一個臨時頻道且已經沒人，立刻清除
+    if before.channel is not None and before.channel != after.channel:
+        row = webpanel_db.get_temp_voice_channel(before.channel.id)
+        if row and len(before.channel.members) == 0:
+            try:
+                await before.channel.delete(reason="臨時語音頻道無人使用，自動清除")
+            except Exception as err:
+                print(f"刪除臨時語音頻道失敗: {err}")
+            webpanel_db.remove_temp_voice_channel(before.channel.id)
+
+    if after.channel is None:
+        return
+
+    guild = member.guild
+    hub_channel_id = webpanel_db.get_voice_hub_channel(guild.id)
+    if hub_channel_id is None or after.channel.id != hub_channel_id:
+        return
+
+    existing = webpanel_db.get_temp_voice_channel_by_owner(guild.id, member.id)
+    target_channel = guild.get_channel(existing["channel_id"]) if existing else None
+    if existing and target_channel is None:
+        webpanel_db.remove_temp_voice_channel(existing["channel_id"])
+
+    if target_channel is None:
+        hub_channel = guild.get_channel(hub_channel_id)
+        category = hub_channel.category if hub_channel else None
+        try:
+            target_channel = await guild.create_voice_channel(
+                f"{member.display_name} 的頻道",
+                category=category,
+                reason="成員加入觸發頻道，自動建立專屬語音頻道",
+            )
+        except Exception as err:
+            print(f"自動建立語音頻道失敗: {err}")
+            return
+        webpanel_db.add_temp_voice_channel(target_channel.id, guild.id, member.id, member.display_name)
+
+    try:
+        await member.move_to(target_channel, reason="移動到自己的語音頻道")
+    except Exception as err:
+        print(f"移動成員到語音頻道失敗: {err}")
+
+
+@bot.listen()
+async def on_interaction(interaction: discord.Interaction):
+    # NOTE: must use @bot.listen(), not @bot.event — discord.Bot's built-in
+    # on_interaction calls process_application_commands() to route slash commands.
+    # @bot.event would replace that default handler and break every slash command.
+    if not interaction.is_component() or not (interaction.custom_id or "").startswith("roleclaim:"):
+        return
+
+    try:
+        role_id = int(interaction.custom_id.split(":", 1)[1])
+    except (IndexError, ValueError):
+        return
+
+    guild = interaction.guild
+    member = interaction.user
+    if guild is None or not isinstance(member, discord.Member):
+        await interaction.response.send_message("這個功能只能在伺服器內使用。", ephemeral=True)
+        return
+
+    claimable_ids = {row["role_id"] for row in webpanel_db.list_claimable_roles(guild.id, enabled_only=True)}
+    if role_id not in claimable_ids:
+        await interaction.response.send_message("這個身分組目前不開放自助領取。", ephemeral=True)
+        return
+
+    role = guild.get_role(role_id)
+    if role is None:
+        await interaction.response.send_message("找不到這個身分組。", ephemeral=True)
+        return
+
+    try:
+        if role in member.roles:
+            await member.remove_roles(role, reason="使用者透過身分組選單取消")
+            await interaction.response.send_message(f"已取消 **{role.name}**。", ephemeral=True)
+        else:
+            await member.add_roles(role, reason="使用者透過身分組選單領取")
+            await interaction.response.send_message(f"已領取 **{role.name}**！", ephemeral=True)
+    except discord.Forbidden:
+        await interaction.response.send_message("機器人權限不足，無法變更身分組。", ephemeral=True)
+    except Exception as err:
+        print(f"處理身分組按鈕失敗: {err}")
+        await interaction.response.send_message("發生錯誤，請稍後再試。", ephemeral=True)
+
 
 @bot.event
 async def on_application_command_error(ctx, error):
@@ -172,6 +245,12 @@ async def clear_person(ctx, member: discord.Member, amount: int):
 async def on_message(message):
     if message.author.bot:
         return
+
+    if message.guild is not None:
+        try:
+            webpanel_db.log_message(message)
+        except Exception as err:
+            print(f"記錄訊息失敗: {err}")
 
     # 檢查是否在等待禁言名單中
     if message.author.id in pending_timeouts:
@@ -328,165 +407,6 @@ async def cancel_guess(ctx):
         await ctx.respond("這個頻道目前沒有進行中的猜謎遊戲。", ephemeral=True)
 
 
-@bot.slash_command(name="bet_open", description="開啟新的賭盤")
-@commands.has_role("admin")
-async def bet_open(
-    ctx,
-    question: str = discord.Option(str, description="賭盤問題內容", max_length=200),
-    options: str = discord.Option(str, description="使用 | 分隔選項 (例: 選項A | 選項B)", max_length=200),
-    close_minutes: int = discord.Option(
-        int,
-        description="下注截止分鐘 (0 表示不限)",
-        default=5,
-        min_value=0,
-        max_value=1440,
-    ),
-):
-    option_list = [part.strip() for part in options.split("|")]
-    option_list = [opt for opt in option_list if opt]
-    if len(option_list) < 2:
-        await ctx.respond("請至少提供兩個選項，並以 | 分隔。", ephemeral=True)
-        return
-
-    try:
-        bet = betting_market.open_bet(
-            channel_id=ctx.channel.id,
-            question=question,
-            options=option_list,
-            created_by=ctx.author.id,
-            created_by_name=ctx.author.display_name,
-            close_after_minutes=close_minutes,
-        )
-    except ValueError as err:
-        await ctx.respond(str(err), ephemeral=True)
-        return
-
-    embed = build_bet_embed(bet)
-    await ctx.respond(f"{ctx.author.mention} 開啟了新的賭盤！", embed=embed)
-
-
-@bot.slash_command(name="bet", description="對目前賭盤下注")
-async def bet_place(
-    ctx,
-    amount: int = discord.Option(int, description="下注分數", min_value=1),
-    option: str = discord.Option(str, description="要下注的選項", max_length=80),
-):
-    bet = betting_market.get_active_bet(ctx.channel.id)
-    if not bet:
-        await ctx.respond("這個頻道目前沒有進行中的賭盤。", ephemeral=True)
-        return
-
-    betting_market.auto_close_if_needed(bet)
-    if not bet.is_open:
-        await ctx.respond("賭盤已停止下注。", ephemeral=True)
-        return
-
-    balance = GuessRankSQL.get_user_score(ctx.author.id)
-    if balance < amount:
-        await ctx.respond(f"你的可用分數不足，目前僅有 {balance} 分。", ephemeral=True)
-        return
-
-    try:
-        bet, entry, is_new_entry = betting_market.place_bet(
-            channel_id=ctx.channel.id,
-            user_id=ctx.author.id,
-            username=ctx.author.name,
-            option=option,
-            amount=amount,
-        )
-    except ValueError as err:
-        await ctx.respond(str(err), ephemeral=True)
-        return
-
-    GuessRankSQL.add_score(ctx.author.id, ctx.author.name, -amount)
-
-    action_text = "下注" if is_new_entry else "加注"
-    option_total = bet.option_totals.get(entry.option, 0)
-    await ctx.respond(
-        f"{ctx.author.mention} {action_text} {amount} 分於 **{entry.option}**。"
-        f" (個人總注 {entry.amount} 分，該選項總注 {option_total} 分，總獎池 {bet.total_pool} 分)",
-        allowed_mentions=discord.AllowedMentions(users=True),
-    )
-
-
-@bot.slash_command(name="bet_status", description="查看賭盤狀態")
-async def bet_status(ctx):
-    bet = betting_market.get_active_bet(ctx.channel.id)
-    if not bet:
-        await ctx.respond("這個頻道目前沒有賭盤。", ephemeral=True)
-        return
-
-    betting_market.auto_close_if_needed(bet)
-    embed = build_bet_embed(bet)
-    await ctx.respond(embed=embed)
-
-
-@bot.slash_command(name="bet_close", description="停止賭盤下注")
-@commands.has_role("admin")
-async def bet_close(ctx):
-    try:
-        bet = betting_market.close_betting(ctx.channel.id)
-    except ValueError as err:
-        await ctx.respond(str(err), ephemeral=True)
-        return
-
-    embed = build_bet_embed(bet)
-    await ctx.respond("賭盤已停止下注，請稍後結算。", embed=embed)
-
-
-@bot.slash_command(name="bet_resolve", description="結算賭盤結果")
-@commands.has_role("admin")
-async def bet_resolve(
-    ctx,
-    winning_option: str = discord.Option(str, description="獲勝選項", max_length=80),
-):
-    try:
-        bet, results = betting_market.resolve_bet(ctx.channel.id, winning_option)
-    except ValueError as err:
-        await ctx.respond(str(err), ephemeral=True)
-        return
-
-    canonical_option = bet.normalize_option(winning_option) or winning_option.strip()
-
-    if not results:
-        await ctx.respond(
-            f"賭盤結算完成。獲勝選項為 **{canonical_option}**，但沒有玩家獲勝。總獎池 {bet.total_pool} 分。"
-        )
-        return
-
-    lines = []
-    for result in results:
-        GuessRankSQL.add_score(result["user_id"], result["username"], result["payout"])
-        net_gain = result["payout"] - result["bet_amount"]
-        lines.append(
-            f"<@{result['user_id']}> 投注 {result['bet_amount']} 分 → 領回 {result['payout']} 分 (淨收益 {net_gain:+} 分)"
-        )
-
-    embed = discord.Embed(title="🎉 賭盤結算", description=bet.question, color=discord.Color.green())
-    embed.add_field(name="獲勝選項", value=canonical_option, inline=False)
-    embed.add_field(name="獎勵明細", value="\n".join(lines), inline=False)
-    embed.set_footer(text=f"總獎池 {bet.total_pool} 分")
-    await ctx.respond(embed=embed)
-
-
-@bot.slash_command(name="bet_cancel", description="取消賭盤並退款")
-@commands.has_role("admin")
-async def bet_cancel(ctx):
-    try:
-        bet = betting_market.cancel_bet(ctx.channel.id)
-    except ValueError as err:
-        await ctx.respond(str(err), ephemeral=True)
-        return
-
-    refunded_total = 0
-    for entry in bet.bets.values():
-        GuessRankSQL.add_score(entry.user_id, entry.username, entry.amount)
-        refunded_total += entry.amount
-
-    await ctx.respond(
-        f"賭盤已取消並退款，共退還 {refunded_total} 分給 {len(bet.bets)} 位玩家。"
-    )
-
 @bot.slash_command(name="restart", description="重新啟動機器人")
 @commands.has_role("admin")
 async def restart(ctx):
@@ -622,8 +542,39 @@ async def guess_student(
         print(f"猜謎指令發生錯誤: {e}")
         await ctx.followup.send("發生錯誤，請稍後再試。", ephemeral=True)
 
-bot.run(TOKEN)
+async def main():
+    app = create_app(bot)
+    server_config = uvicorn.Config(
+        app,
+        host=webpanel_config.WEB_HOST,
+        port=webpanel_config.WEB_PORT,
+        log_level="info",
+    )
+    server = uvicorn.Server(server_config)
 
-if should_restart:
-    python = sys.executable
-    os.execl(python, python, *sys.argv)
+    async with bot:
+        bot_task = asyncio.create_task(bot.start(TOKEN))
+        server_task = asyncio.create_task(server.serve())
+
+        done, pending = await asyncio.wait({bot_task, server_task}, return_when=asyncio.FIRST_COMPLETED)
+
+        if server_task in done:
+            await bot.close()
+        else:
+            server.should_exit = True
+
+        for task in pending:
+            await task
+        for task in done:
+            task.result()
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass
+
+    if should_restart:
+        python = sys.executable
+        os.execl(python, python, *sys.argv)

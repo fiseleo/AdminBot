@@ -19,7 +19,7 @@ from PIL import Image
 import DownloadStudent
 
 # 修正資料夾名稱以配合 DownloadStudent.py
-PotraitsDIR = "StudentPortraits"
+PotraitsDIR = DownloadStudent.PictureDIR
 _alias_cache: Optional[Dict[str, List[str]]] = None
 
 

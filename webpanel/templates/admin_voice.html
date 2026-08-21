@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>語音頻道管理</h1>
+
+<h2 class="section-title">建立語音頻道的觸發頻道</h2>
+<p class="muted">成員加入這個語音頻道時，機器人會自動幫他建立一個專屬的臨時語音頻道並移過去。</p>
+<form method="post" action="/admin/voice/hub" class="filter-form">
+    <select name="hub_channel_id">
+        <option value="">未啟用</option>
+        {% for c in voice_channels %}
+        <option value="{{ c.id }}" {{ 'selected' if c.id == hub_channel_id else '' }}>{{ c.name }}</option>
+        {% endfor %}
+    </select>
+    <button type="submit" class="btn btn-primary">儲存</button>
+</form>
+
+<h2 class="section-title">目前的臨時語音頻道</h2>
+<div class="table-wrap">
+<table>
+    <thead><tr><th>頻道 ID</th><th>建立者</th><th>建立時間 (UTC)</th><th>目前人數</th><th></th></tr></thead>
+    <tbody>
+    {% for c in channels %}
+    <tr>
+        <td>{{ c.channel_id }}{% if not c.exists %} <span class="muted">(已不存在，將自動清除)</span>{% endif %}</td>
+        <td>{{ c.owner_name }}</td>
+        <td>{{ c.created_at }}</td>
+        <td>{{ c.member_count }}</td>
+        <td>
+            <form method="post" action="/admin/voice/{{ c.channel_id }}/delete">
+                <button type="submit" class="btn btn-danger">刪除</button>
+            </form>
+        </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+{% endblock %}

@@ -1,0 +1,17 @@
+services:
+  adminbot:
+    build: .
+    container_name: adminbot
+    restart: unless-stopped
+    environment:
+      DISCORD_TOKEN: ${DISCORD_TOKEN}
+      DATA_DIR: /app/data
+      DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID}
+      DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET}
+      DISCORD_REDIRECT_URI: ${DISCORD_REDIRECT_URI}
+      WEB_SECRET_KEY: ${WEB_SECRET_KEY}
+      ADMIN_ROLE_NAME: ${ADMIN_ROLE_NAME:-admin}
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/app/data

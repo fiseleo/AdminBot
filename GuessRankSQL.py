@@ -1,9 +1,11 @@
 import sqlite3
 import os
 
-DB_FILE = "guess_rank.db"
+DATA_DIR = os.environ.get("DATA_DIR", ".")
+DB_FILE = os.path.join(DATA_DIR, "guess_rank.db")
 
 def init_db():
+    os.makedirs(DATA_DIR, exist_ok=True)
     conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
     c.execute('''CREATE TABLE IF NOT EXISTS scores

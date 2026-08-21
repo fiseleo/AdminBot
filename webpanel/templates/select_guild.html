@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>選擇伺服器</h1>
+{% if guilds %}
+<p class="muted">選擇要管理的伺服器（僅列出你與機器人共同所在的伺服器）：</p>
+<div class="card-grid">
+    {% for g in guilds %}
+    <form method="post" action="/select-guild/{{ g.id }}">
+        <button type="submit" class="card guild-pick-btn">
+            <h2>{{ g.name }}</h2>
+        </button>
+    </form>
+    {% endfor %}
+</div>
+{% else %}
+<p class="muted">找不到你與機器人共同所在的伺服器，請確認機器人已加入該伺服器，且你也是該伺服器成員。</p>
+{% endif %}
+{% endblock %}

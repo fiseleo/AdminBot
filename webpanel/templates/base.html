@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}AdminBot 管理面板{% endblock %}</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <header class="topbar">
+        <a class="brand" href="/">AdminBot 管理面板</a>
+        {% if user %}
+        <nav>
+            {% if guild %}
+            <span class="guild-badge">{{ guild.name }}</span>
+            <a href="/me/roles">領取身分組</a>
+            <a href="/me/voice">建立語音</a>
+            {% if is_admin %}
+            <a href="/admin">管理後台</a>
+            {% endif %}
+            {% endif %}
+            <a href="/select-guild">切換伺服器</a>
+            <span class="user">{{ user.username }}</span>
+            <a href="/logout">登出</a>
+        </nav>
+        {% endif %}
+    </header>
+    <main class="content">
+        {% block content %}{% endblock %}
+    </main>
+</body>
+</html>

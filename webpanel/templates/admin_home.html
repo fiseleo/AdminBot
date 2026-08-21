@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>管理後台</h1>
+<div class="card-grid">
+    <a class="card" href="/admin/logs">
+        <h2>對話紀錄</h2>
+        <p>查詢群組內的訊息紀錄</p>
+    </a>
+    <a class="card" href="/admin/roles">
+        <h2>身分組設定</h2>
+        <p>設定成員可自助領取的身分組</p>
+    </a>
+    <a class="card" href="/admin/voice">
+        <h2>語音頻道</h2>
+        <p>管理成員建立的臨時語音頻道</p>
+    </a>
+</div>
+{% endblock %}

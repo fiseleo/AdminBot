@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>歡迎，{{ user.username }}</h1>
+<div class="card-grid">
+    <a class="card" href="/me/roles">
+        <h2>領取身分組</h2>
+        <p>自助領取或取消管理員開放的身分組</p>
+    </a>
+    <a class="card" href="/me/voice">
+        <h2>建立語音頻道</h2>
+        <p>建立屬於自己的臨時語音頻道</p>
+    </a>
+</div>
+{% endblock %}

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>我的語音頻道</h1>
+{% if channel %}
+<p>你目前擁有語音頻道：<strong>{{ channel.name }}</strong>（{{ channel.members | length }} 人在線）</p>
+<form method="post" action="/me/voice/delete">
+    <button type="submit" class="btn btn-danger">刪除我的頻道</button>
+</form>
+<p class="muted">提示：頻道沒有人使用一段時間後會自動被清除。</p>
+{% elif hub_channel %}
+<p>目前沒有屬於你的語音頻道。到 Discord 裡加入「<strong>{{ hub_channel.name }}</strong>」頻道，機器人就會自動幫你建立一個專屬語音頻道並把你移過去。</p>
+{% else %}
+<p class="muted">管理員尚未設定「建立語音頻道」的觸發頻道，請聯絡管理員到管理後台設定。</p>
+{% endif %}
+{% endblock %}

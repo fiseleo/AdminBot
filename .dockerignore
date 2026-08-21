@@ -1,0 +1,10 @@
+.git
+__pycache__/
+*.pyc
+.venv/
+venv/
+TOKEN.txt
+guess_rank.db
+StudentPortraits/
+students_*_cache.json
+.env

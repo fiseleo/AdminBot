@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>對話紀錄</h1>
+<form method="get" action="/admin/logs" class="filter-form">
+    <select name="channel_id">
+        <option value="">全部頻道</option>
+        {% for c in channels %}
+        <option value="{{ c.channel_id }}" {{ 'selected' if filter_channel_id == c.channel_id else '' }}>#{{ c.channel_name }}</option>
+        {% endfor %}
+    </select>
+    <input type="text" name="author" placeholder="使用者名稱" value="{{ filter_author }}">
+    <input type="text" name="keyword" placeholder="關鍵字" value="{{ filter_keyword }}">
+    <button type="submit" class="btn btn-primary">篩選</button>
+</form>
+<p class="muted">共 {{ total }} 則訊息</p>
+<div class="table-wrap">
+<table>
+    <thead>
+        <tr><th>時間 (UTC)</th><th>頻道</th><th>使用者</th><th>內容</th></tr>
+    </thead>
+    <tbody>
+        {% for m in messages %}
+        <tr>
+            <td>{{ m.created_at }}</td>
+            <td>#{{ m.channel_name }}</td>
+            <td>{{ m.author_name }}</td>
+            <td>{{ m.content }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+</div>
+<div class="pagination">
+    {% if page > 1 %}<a href="?page={{ page - 1 }}&channel_id={{ filter_channel_id or '' }}&author={{ filter_author }}&keyword={{ filter_keyword }}">上一頁</a>{% endif %}
+    <span>第 {{ page }} / {{ total_pages }} 頁</span>
+    {% if page < total_pages %}<a href="?page={{ page + 1 }}&channel_id={{ filter_channel_id or '' }}&author={{ filter_author }}&keyword={{ filter_keyword }}">下一頁</a>{% endif %}
+</div>
+{% endblock %}

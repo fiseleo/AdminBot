@@ -1,0 +1,201 @@
+:root {
+    --bg: #0f1115;
+    --panel: #171a21;
+    --border: #262b36;
+    --text: #e6e8eb;
+    --muted: #9aa2b1;
+    --primary: #5865f2;
+    --primary-hover: #4752c4;
+    --danger: #ed4245;
+    --danger-hover: #c53537;
+}
+
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+}
+
+a { color: inherit; }
+
+.topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 24px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.brand {
+    font-weight: 700;
+    font-size: 18px;
+    text-decoration: none;
+}
+
+.topbar nav {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    flex-wrap: wrap;
+}
+
+.topbar nav a {
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 14px;
+}
+
+.topbar nav a:hover { color: var(--text); }
+
+.user { color: var(--text); font-size: 14px; }
+
+.guild-badge {
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    font-size: 13px;
+    color: var(--muted);
+}
+
+.content {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 32px 24px;
+}
+
+h1 { font-size: 24px; margin: 0 0 16px; }
+
+.section-title {
+    font-size: 16px;
+    margin: 28px 0 8px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+}
+
+.section-title:first-of-type { padding-top: 0; border-top: none; }
+
+.muted { color: var(--muted); font-size: 14px; }
+
+.btn {
+    display: inline-block;
+    padding: 8px 16px;
+    border-radius: 6px;
+    border: none;
+    background: var(--primary);
+    color: #fff;
+    cursor: pointer;
+    font-size: 14px;
+    text-decoration: none;
+}
+
+.btn:hover { background: var(--primary-hover); }
+.btn-danger { background: var(--danger); }
+.btn-danger:hover { background: var(--danger-hover); }
+
+.login-box {
+    text-align: center;
+    padding: 80px 20px;
+}
+
+.card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 16px;
+}
+
+.card {
+    display: block;
+    padding: 20px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    text-decoration: none;
+}
+
+.card:hover { border-color: var(--primary); }
+.card h2 { margin: 0 0 8px; font-size: 18px; }
+.card p { margin: 0; color: var(--muted); font-size: 14px; }
+
+.guild-pick-btn {
+    width: 100%;
+    text-align: left;
+    font: inherit;
+    cursor: pointer;
+}
+
+.role-list { display: flex; flex-direction: column; gap: 10px; }
+
+.role-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 16px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin: 0;
+}
+
+.role-item p { margin: 4px 0 0; }
+
+.tag {
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 13px;
+    white-space: nowrap;
+}
+
+.tag-owned { background: rgba(88, 101, 242, 0.18); color: var(--primary); }
+.tag-muted { background: var(--bg); color: var(--muted); border: 1px solid var(--border); }
+
+.table-wrap { overflow-x: auto; }
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 12px;
+}
+
+th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    font-size: 14px;
+    white-space: nowrap;
+}
+
+td:last-child, th:last-child { white-space: normal; }
+
+th { color: var(--muted); font-weight: 600; }
+
+.filter-form {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+}
+
+.stack-form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 320px;
+}
+
+input[type="text"], select {
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+}
+
+.pagination { margin-top: 16px; display: flex; gap: 12px; align-items: center; }
+.pagination a { color: var(--primary); text-decoration: none; }

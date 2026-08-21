@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>身分組</h1>
+{% if publish_channel %}
+<p>到 Discord 的「<strong>{{ publish_channel.name }}</strong>」頻道按按鈕即可領取或取消身分組。</p>
+{% else %}
+<p class="muted">管理員尚未發布身分組領取選單，請聯絡管理員到管理後台設定。</p>
+{% endif %}
+
+{% if roles %}
+<div class="role-list">
+    {% for role in roles %}
+    <div class="role-item">
+        <div>
+            <strong>{{ role.name }}</strong>
+            {% if role.description %}<p class="muted">{{ role.description }}</p>{% endif %}
+        </div>
+        <span class="tag {{ 'tag-owned' if role.owned else 'tag-muted' }}">
+            {{ '已擁有' if role.owned else '未擁有' }}
+        </span>
+    </div>
+    {% endfor %}
+</div>
+{% else %}
+<p class="muted">目前管理員尚未開放任何可自助領取的身分組。</p>
+{% endif %}
+{% endblock %}

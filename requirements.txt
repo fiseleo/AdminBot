@@ -2,5 +2,10 @@ py-cord
 requests
 Pillow
 numpy
-opencv-python
-# audioop
+opencv-python-headless
+fastapi
+uvicorn[standard]
+jinja2
+itsdangerous
+httpx
+python-multipart

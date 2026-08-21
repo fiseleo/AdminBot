@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>身分組管理</h1>
+
+<h2 class="section-title">可自助領取的身分組</h2>
+<div class="table-wrap">
+<table>
+    <thead><tr><th>身分組</th><th>說明</th><th>開放領取</th><th></th></tr></thead>
+    <tbody>
+    {% for role in roles %}
+    <tr>
+        <td>{{ role.name }}</td>
+        <td><input type="text" name="description" form="role-form-{{ role.id }}" value="{{ role.description }}" placeholder="說明（選填）"></td>
+        <td><input type="checkbox" name="enabled" form="role-form-{{ role.id }}" {{ 'checked' if role.enabled else '' }}></td>
+        <td>
+            <form id="role-form-{{ role.id }}" method="post" action="/admin/roles/{{ role.id }}"></form>
+            <button type="submit" form="role-form-{{ role.id }}" class="btn btn-primary">儲存</button>
+        </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+
+<h2 class="section-title">發布領取選單到 Discord 頻道</h2>
+<p class="muted">選一個文字頻道，機器人會在裡面發送（或更新）一則附按鈕的訊息，成員按按鈕就能自助領取上方開放的身分組。</p>
+<form method="post" action="/admin/roles/publish" class="filter-form">
+    <select name="channel_id">
+        {% for c in text_channels %}
+        <option value="{{ c.id }}" {{ 'selected' if c.id == publish_channel_id else '' }}>#{{ c.name }}</option>
+        {% endfor %}
+    </select>
+    <button type="submit" class="btn btn-primary">發布 / 更新選單</button>
+</form>
+{% endblock %}
