@@ -16,7 +16,7 @@
 <div class="table-wrap">
 <table>
     <thead>
-        <tr><th>時間 (UTC)</th><th>頻道</th><th>使用者</th><th>內容</th></tr>
+        <tr><th>時間 (UTC)</th><th>頻道</th><th>使用者</th><th>內容</th><th>附件</th></tr>
     </thead>
     <tbody>
         {% for m in messages %}
@@ -25,6 +25,17 @@
             <td>#{{ m.channel_name }}</td>
             <td>{{ m.author_name }}</td>
             <td>{{ m.content }}</td>
+            <td class="attachments">
+                {% for a in m.attachments %}
+                {% set src = ('/admin/attachments/' ~ a.local) if a.local else a.url %}
+                <a href="{{ src }}" target="_blank" rel="noopener noreferrer" title="{{ a.filename }}{{ '（原始連結已失效時仍可看備份）' if a.local else '' }}">
+                    {% if a.is_image %}<img src="{{ src }}" alt="{{ a.filename }}" loading="lazy">
+                    {% else %}📎 {{ a.filename }}{% endif %}
+                </a>
+                {% else %}
+                <span class="muted">-</span>
+                {% endfor %}
+            </td>
         </tr>
         {% endfor %}
     </tbody>

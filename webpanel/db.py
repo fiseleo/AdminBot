@@ -1,4 +1,5 @@
 import datetime
+import json
 import os
 import sqlite3
 from typing import Dict, List, Optional
@@ -11,6 +12,42 @@ def _connect() -> sqlite3.Connection:
     conn = sqlite3.connect(DB_FILE)
     conn.row_factory = sqlite3.Row
     return conn
+
+
+IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp")
+
+
+def _add_column_if_missing(cursor, table: str, column: str, ddl_type: str) -> None:
+    """舊資料庫已存在時，CREATE TABLE IF NOT EXISTS 不會補上新欄位。"""
+    existing = {row["name"] for row in cursor.execute(f"PRAGMA table_info({table})")}
+    if column not in existing:
+        cursor.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl_type}")
+
+
+def _extract_attachments(message) -> List[Dict]:
+    items = []
+    for att in getattr(message, "attachments", []) or []:
+        filename = getattr(att, "filename", "") or ""
+        content_type = getattr(att, "content_type", None) or ""
+        is_image = content_type.startswith("image/") or filename.lower().endswith(IMAGE_EXTENSIONS)
+        items.append(
+            {
+                "url": att.url,
+                "filename": filename,
+                "is_image": is_image,
+            }
+        )
+    return items
+
+
+def _decode_attachments(raw) -> List[Dict]:
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        return []
+    return data if isinstance(data, list) else []
 
 
 def init_db() -> None:
@@ -27,9 +64,11 @@ def init_db() -> None:
             author_id INTEGER,
             author_name TEXT,
             content TEXT,
-            created_at TEXT
+            created_at TEXT,
+            attachments TEXT
         )"""
     )
+    _add_column_if_missing(c, "messages", "attachments", "TEXT")
     c.execute("CREATE INDEX IF NOT EXISTS idx_messages_guild ON messages(guild_id)")
     c.execute("CREATE INDEX IF NOT EXISTS idx_messages_channel ON messages(channel_id)")
     c.execute("CREATE INDEX IF NOT EXISTS idx_messages_author ON messages(author_id)")
@@ -66,17 +105,36 @@ def init_db() -> None:
             message_id INTEGER
         )"""
     )
+    c.execute(
+        """CREATE TABLE IF NOT EXISTS punish_settings (
+            guild_id INTEGER PRIMARY KEY,
+            enabled INTEGER DEFAULT 0,
+            message_limit INTEGER DEFAULT 10,
+            timeout_hours INTEGER DEFAULT 24,
+            window_hours INTEGER DEFAULT 0
+        )"""
+    )
+    c.execute(
+        """CREATE TABLE IF NOT EXISTS message_counters (
+            guild_id INTEGER,
+            user_id INTEGER,
+            count INTEGER DEFAULT 0,
+            window_start TEXT,
+            last_punished_at TEXT,
+            PRIMARY KEY (guild_id, user_id)
+        )"""
+    )
     conn.commit()
     conn.close()
 
 
-def log_message(message) -> None:
+def log_message(message, attachments: Optional[List[Dict]] = None) -> None:
     conn = _connect()
     c = conn.cursor()
     c.execute(
         """INSERT OR IGNORE INTO messages
-           (message_id, guild_id, channel_id, channel_name, author_id, author_name, content, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+           (message_id, guild_id, channel_id, channel_name, author_id, author_name, content, created_at, attachments)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             message.id,
             message.guild.id if message.guild else None,
@@ -86,6 +144,7 @@ def log_message(message) -> None:
             str(message.author),
             message.content,
             datetime.datetime.utcnow().isoformat(),
+            json.dumps(_extract_attachments(message) if attachments is None else attachments, ensure_ascii=False),
         ),
     )
     conn.commit()
@@ -116,7 +175,11 @@ def query_messages(
     where = f"WHERE {' AND '.join(clauses)}"
 
     c.execute(f"SELECT * FROM messages {where} ORDER BY id DESC LIMIT ? OFFSET ?", (*params, limit, offset))
-    rows = [dict(row) for row in c.fetchall()]
+    rows = []
+    for row in c.fetchall():
+        item = dict(row)
+        item["attachments"] = _decode_attachments(item.get("attachments"))
+        rows.append(item)
 
     c.execute(f"SELECT COUNT(*) as cnt FROM messages {where}", params)
     total = c.fetchone()["cnt"]
@@ -264,3 +327,177 @@ def get_role_publish(guild_id: int) -> Optional[Dict]:
     row = c.fetchone()
     conn.close()
     return dict(row) if row else None
+
+
+DEFAULT_PUNISH_SETTINGS = {
+    "enabled": 0,
+    "message_limit": 10,
+    "timeout_hours": 24,
+    "window_hours": 0,  # 0 = 累計計算，不因時間重置
+}
+
+
+def get_punish_settings(guild_id: int) -> Dict:
+    conn = _connect()
+    c = conn.cursor()
+    c.execute("SELECT * FROM punish_settings WHERE guild_id = ?", (guild_id,))
+    row = c.fetchone()
+    conn.close()
+    settings = dict(DEFAULT_PUNISH_SETTINGS)
+    settings["guild_id"] = guild_id
+    if row:
+        settings.update({k: row[k] for k in DEFAULT_PUNISH_SETTINGS if row[k] is not None})
+    return settings
+
+
+def set_punish_settings(
+    guild_id: int,
+    enabled: Optional[bool] = None,
+    message_limit: Optional[int] = None,
+    timeout_hours: Optional[int] = None,
+    window_hours: Optional[int] = None,
+) -> Dict:
+    """更新懲罰設定，只覆寫有給值的欄位，回傳更新後的完整設定。"""
+    settings = get_punish_settings(guild_id)
+    if enabled is not None:
+        settings["enabled"] = int(enabled)
+    if message_limit is not None:
+        settings["message_limit"] = int(message_limit)
+    if timeout_hours is not None:
+        settings["timeout_hours"] = int(timeout_hours)
+    if window_hours is not None:
+        settings["window_hours"] = int(window_hours)
+
+    conn = _connect()
+    c = conn.cursor()
+    c.execute(
+        """INSERT INTO punish_settings (guild_id, enabled, message_limit, timeout_hours, window_hours)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(guild_id) DO UPDATE SET
+             enabled=excluded.enabled,
+             message_limit=excluded.message_limit,
+             timeout_hours=excluded.timeout_hours,
+             window_hours=excluded.window_hours""",
+        (
+            guild_id,
+            settings["enabled"],
+            settings["message_limit"],
+            settings["timeout_hours"],
+            settings["window_hours"],
+        ),
+    )
+    conn.commit()
+    conn.close()
+    return settings
+
+
+def bump_message_count(guild_id: int, user_id: int, window_hours: int = 0) -> int:
+    """發言次數 +1，回傳目前計數。window_hours > 0 時，超過時間的舊計數會先歸零。"""
+    now = datetime.datetime.utcnow()
+    conn = _connect()
+    c = conn.cursor()
+    c.execute(
+        "SELECT count, window_start FROM message_counters WHERE guild_id = ? AND user_id = ?",
+        (guild_id, user_id),
+    )
+    row = c.fetchone()
+
+    count = row["count"] or 0 if row else 0
+    window_start = row["window_start"] if row else None
+    if window_hours > 0 and window_start:
+        try:
+            started = datetime.datetime.fromisoformat(window_start)
+        except ValueError:
+            started = now
+        if now - started >= datetime.timedelta(hours=window_hours):
+            count = 0
+            window_start = None
+
+    count += 1
+    if not window_start:
+        window_start = now.isoformat()
+
+    c.execute(
+        """INSERT INTO message_counters (guild_id, user_id, count, window_start)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(guild_id, user_id) DO UPDATE SET
+             count=excluded.count,
+             window_start=excluded.window_start""",
+        (guild_id, user_id, count, window_start),
+    )
+    conn.commit()
+    conn.close()
+    return count
+
+
+def get_message_count(guild_id: int, user_id: int) -> Dict:
+    conn = _connect()
+    c = conn.cursor()
+    c.execute(
+        "SELECT * FROM message_counters WHERE guild_id = ? AND user_id = ?", (guild_id, user_id)
+    )
+    row = c.fetchone()
+    conn.close()
+    return dict(row) if row else {"guild_id": guild_id, "user_id": user_id, "count": 0,
+                                  "window_start": None, "last_punished_at": None}
+
+
+def reset_message_count(guild_id: int, user_id: int, punished: bool = False) -> None:
+    """把發言計數歸零；punished=True 時同時記錄這次懲罰時間。"""
+    now = datetime.datetime.utcnow().isoformat()
+    conn = _connect()
+    c = conn.cursor()
+    if punished:
+        c.execute(
+            """INSERT INTO message_counters (guild_id, user_id, count, window_start, last_punished_at)
+               VALUES (?, ?, 0, ?, ?)
+               ON CONFLICT(guild_id, user_id) DO UPDATE SET
+                 count=0, window_start=excluded.window_start, last_punished_at=excluded.last_punished_at""",
+            (guild_id, user_id, now, now),
+        )
+    else:
+        c.execute(
+            """INSERT INTO message_counters (guild_id, user_id, count, window_start)
+               VALUES (?, ?, 0, ?)
+               ON CONFLICT(guild_id, user_id) DO UPDATE SET
+                 count=0, window_start=excluded.window_start""",
+            (guild_id, user_id, now),
+        )
+    conn.commit()
+    conn.close()
+
+
+def list_message_counts(guild_id: int, limit: int = 50) -> List[Dict]:
+    conn = _connect()
+    c = conn.cursor()
+    c.execute(
+        "SELECT * FROM message_counters WHERE guild_id = ? ORDER BY count DESC LIMIT ?",
+        (guild_id, limit),
+    )
+    rows = [dict(row) for row in c.fetchall()]
+    conn.close()
+    return rows
+
+
+def strip_local_attachments(before_iso: str) -> int:
+    """備份檔被清掉後，移除紀錄裡的本機路徑，面板改回顯示原始連結。"""
+    conn = _connect()
+    c = conn.cursor()
+    rows = c.execute(
+        "SELECT id, attachments FROM messages WHERE created_at < ? AND attachments LIKE '%\"local\"%'",
+        (before_iso,),
+    ).fetchall()
+
+    updated = 0
+    for row in rows:
+        items = _decode_attachments(row["attachments"])
+        cleaned = [{k: v for k, v in item.items() if k != "local"} for item in items]
+        c.execute(
+            "UPDATE messages SET attachments = ? WHERE id = ?",
+            (json.dumps(cleaned, ensure_ascii=False), row["id"]),
+        )
+        updated += 1
+
+    conn.commit()
+    conn.close()
+    return updated

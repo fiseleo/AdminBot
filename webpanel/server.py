@@ -1,18 +1,32 @@
+import datetime
 import os
 import secrets
 from typing import List, Optional, Tuple
 
 import discord
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import config, db
+from . import attachments, config, db, punish
 from .discord_oauth import build_authorize_url, exchange_code, fetch_discord_user
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def _optional_int(value: Optional[str]) -> Optional[int]:
+    """把查詢字串轉成 int；空字串或非數字一律當作未填。"""
+    if value is None:
+        return None
+    value = value.strip()
+    if not value:
+        return None
+    try:
+        return int(value)
+    except ValueError:
+        return None
 
 
 def create_app(bot: discord.Bot) -> FastAPI:
@@ -264,21 +278,23 @@ def create_app(bot: discord.Bot) -> FastAPI:
     @app.get("/admin/logs", response_class=HTMLResponse)
     async def admin_logs(
         request: Request,
-        channel_id: Optional[int] = None,
+        channel_id: Optional[str] = None,
         author: Optional[str] = None,
         keyword: Optional[str] = None,
-        page: int = 1,
+        page: Optional[str] = None,
     ):
         ctx, resp = await require_admin_context(request)
         if resp:
             return resp
         user, guild, member = ctx
 
-        page = max(page, 1)
+        # 表單的「全部頻道」會送出空字串，直接標註成 int 會觸發 422
+        channel_id_value = _optional_int(channel_id)
+        page = max(_optional_int(page) or 1, 1)
         limit = 50
         offset = (page - 1) * limit
         rows, total = db.query_messages(
-            guild.id, channel_id=channel_id, author_query=author, keyword=keyword, limit=limit, offset=offset
+            guild.id, channel_id=channel_id_value, author_query=author, keyword=keyword, limit=limit, offset=offset
         )
         channels = db.distinct_channels(guild.id)
         total_pages = max((total + limit - 1) // limit, 1)
@@ -295,11 +311,24 @@ def create_app(bot: discord.Bot) -> FastAPI:
                 "total": total,
                 "page": page,
                 "total_pages": total_pages,
-                "filter_channel_id": channel_id,
+                "filter_channel_id": channel_id_value,
                 "filter_author": author or "",
                 "filter_keyword": keyword or "",
             },
         )
+
+    @app.get("/admin/attachments/{file_path:path}")
+    async def admin_attachment(request: Request, file_path: str):
+        """對話紀錄的圖片備份，跟紀錄本身一樣只開放管理員存取。"""
+        ctx, resp = await require_admin_context(request)
+        if resp:
+            return resp
+        user, guild, member = ctx
+
+        target = attachments.resolve_path(guild.id, file_path)
+        if target is None:
+            return HTMLResponse("找不到此附件。", status_code=404)
+        return FileResponse(target)
 
     @app.get("/admin/roles", response_class=HTMLResponse)
     async def admin_roles(request: Request):
@@ -481,5 +510,104 @@ def create_app(bot: discord.Bot) -> FastAPI:
         db.remove_temp_voice_channel(channel_id)
 
         return RedirectResponse("/admin/voice", status_code=303)
+
+    # ---------- 發言懲罰 ----------
+
+    @app.get("/admin/punish", response_class=HTMLResponse)
+    async def admin_punish(request: Request):
+        ctx, resp = await require_admin_context(request)
+        if resp:
+            return resp
+        user, guild, member = ctx
+
+        settings = db.get_punish_settings(guild.id)
+        now = datetime.datetime.now(datetime.timezone.utc)
+
+        counters = []
+        for row in db.list_message_counts(guild.id, limit=100):
+            target = guild.get_member(row["user_id"])
+            timed_out_until = None
+            if target is not None and target.communication_disabled_until is not None:
+                if target.communication_disabled_until > now:
+                    timed_out_until = target.communication_disabled_until
+            counters.append(
+                {
+                    **row,
+                    "name": target.display_name if target is not None else f"(已離開) {row['user_id']}",
+                    "exempt": target is not None and punish.is_exempt(target),
+                    "timed_out_until": timed_out_until,
+                }
+            )
+
+        return templates.TemplateResponse(
+            request,
+            "admin_punish.html",
+            {
+                "user": user,
+                "guild": guild,
+                "is_admin": True,
+                "settings": settings,
+                "counters": counters,
+            },
+        )
+
+    @app.post("/admin/punish/settings")
+    async def admin_punish_settings(
+        request: Request,
+        enabled: Optional[str] = Form(None),
+        message_limit: int = Form(...),
+        timeout_hours: int = Form(...),
+        window_hours: int = Form(0),
+    ):
+        ctx, resp = await require_admin_context(request)
+        if resp:
+            return resp
+        user, guild, member = ctx
+
+        if message_limit < 1:
+            return HTMLResponse("發言上限必須至少為 1。", status_code=400)
+        # Discord 的禁言上限是 28 天
+        if not 1 <= timeout_hours <= 672:
+            return HTMLResponse("禁言時數必須介於 1 到 672 小時 (28 天)。", status_code=400)
+        if window_hours < 0:
+            return HTMLResponse("計算時間窗不可為負數。", status_code=400)
+
+        db.set_punish_settings(
+            guild.id,
+            enabled=enabled is not None,
+            message_limit=message_limit,
+            timeout_hours=timeout_hours,
+            window_hours=window_hours,
+        )
+        return RedirectResponse("/admin/punish", status_code=303)
+
+    @app.post("/admin/punish/{user_id}/reset")
+    async def admin_punish_reset(request: Request, user_id: int):
+        ctx, resp = await require_admin_context(request)
+        if resp:
+            return resp
+        user, guild, member = ctx
+
+        db.reset_message_count(guild.id, user_id)
+        return RedirectResponse("/admin/punish", status_code=303)
+
+    @app.post("/admin/punish/{user_id}/untimeout")
+    async def admin_punish_untimeout(request: Request, user_id: int):
+        ctx, resp = await require_admin_context(request)
+        if resp:
+            return resp
+        user, guild, member = ctx
+
+        target = await get_member(guild, user_id)
+        if target is None:
+            return HTMLResponse("找不到此成員。", status_code=404)
+
+        try:
+            await target.remove_timeout(reason=f"管理員 {user['username']} 於面板解除禁言")
+        except discord.Forbidden:
+            return HTMLResponse("機器人權限不足，無法解除禁言。", status_code=403)
+
+        db.reset_message_count(guild.id, user_id)
+        return RedirectResponse("/admin/punish", status_code=303)
 
     return app

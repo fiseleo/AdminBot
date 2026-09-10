@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>發言懲罰</h1>
+
+<h2 class="section-title">規則設定</h2>
+<p class="muted">
+    成員在本伺服器發言達到上限後，機器人會自動禁言指定時數。禁言後計數歸零，
+    解禁後要再次達到上限才會被罰。擁有管理權限或 admin 身分組的成員不受限制。
+</p>
+<form method="post" action="/admin/punish/settings" class="stack-form">
+    <label class="switch-row">
+        <input type="checkbox" name="enabled" {{ 'checked' if settings.enabled else '' }}>
+        啟用發言懲罰系統
+    </label>
+    <label>
+        發言上限（則）
+        <input type="number" name="message_limit" min="1" value="{{ settings.message_limit }}" required>
+    </label>
+    <label>
+        禁言時數（小時，最多 672 = 28 天）
+        <input type="number" name="timeout_hours" min="1" max="672" value="{{ settings.timeout_hours }}" required>
+    </label>
+    <label>
+        計算時間窗（小時，0 = 累計不重置）
+        <input type="number" name="window_hours" min="0" value="{{ settings.window_hours }}" required>
+    </label>
+    <button type="submit" class="btn btn-primary">儲存設定</button>
+</form>
+
+<h2 class="section-title">成員發言次數</h2>
+{% if not settings.enabled %}
+<p class="muted">系統目前為停用狀態，以下計數不會觸發禁言。</p>
+{% endif %}
+{% if counters %}
+<div class="table-wrap">
+<table>
+    <thead>
+        <tr>
+            <th>成員</th>
+            <th>發言次數</th>
+            <th>狀態</th>
+            <th>本次計算起點 (UTC)</th>
+            <th>上次自動禁言 (UTC)</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+    {% for row in counters %}
+    <tr>
+        <td>{{ row.name }}</td>
+        <td>{{ row.count }} / {{ settings.message_limit }}</td>
+        <td>
+            {% if row.exempt %}
+            <span class="tag tag-muted">豁免</span>
+            {% elif row.timed_out_until %}
+            <span class="tag tag-danger">禁言至 {{ row.timed_out_until.strftime('%Y-%m-%d %H:%M') }} UTC</span>
+            {% elif row.count >= settings.message_limit %}
+            <span class="tag tag-danger">已達上限</span>
+            {% else %}
+            <span class="tag tag-owned">剩 {{ settings.message_limit - row.count }} 則</span>
+            {% endif %}
+        </td>
+        <td>{{ row.window_start or '-' }}</td>
+        <td>{{ row.last_punished_at or '-' }}</td>
+        <td>
+            <form method="post" action="/admin/punish/{{ row.user_id }}/reset" class="inline-form">
+                <button type="submit" class="btn btn-primary">重置計數</button>
+            </form>
+            {% if row.timed_out_until %}
+            <form method="post" action="/admin/punish/{{ row.user_id }}/untimeout" class="inline-form">
+                <button type="submit" class="btn btn-danger">解除禁言</button>
+            </form>
+            {% endif %}
+        </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+{% else %}
+<p class="muted">還沒有任何發言計數紀錄。</p>
+{% endif %}
+{% endblock %}

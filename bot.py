@@ -15,6 +15,8 @@ import GuessStudent
 import GuessRankSQL
 from webpanel import config as webpanel_config
 from webpanel import db as webpanel_db
+from webpanel import punish as webpanel_punish
+from webpanel import attachments as webpanel_attachments
 from webpanel.server import create_app
 
 TOKEN = os.environ.get("DISCORD_TOKEN", "").strip()
@@ -89,6 +91,20 @@ async def on_ready():
     webpanel_db.init_db()
     if not temp_voice_cleanup.is_running():
         temp_voice_cleanup.start()
+    if not attachment_cleanup.is_running():
+        attachment_cleanup.start()
+
+
+@tasks.loop(hours=24)
+async def attachment_cleanup():
+    """定期清掉超過保留天數的圖片備份。"""
+    try:
+        result = await asyncio.to_thread(webpanel_attachments.cleanup_expired)
+    except Exception as err:
+        print(f"清理附件備份失敗: {err}")
+        return
+    if result["removed"]:
+        print(f"已清除 {result['removed']} 個過期附件備份，更新 {result['rows']} 筆紀錄")
 
 
 @tasks.loop(seconds=60)
@@ -246,6 +262,142 @@ async def clear_person(ctx, member: discord.Member, amount: int):
     deleted = await ctx.channel.purge(limit=amount, check=is_member)
     await ctx.respond(f"已清除 {len(deleted)} 則來自 {member.mention} 的訊息。", delete_after=3)
 
+
+def _format_punish_settings(settings: dict) -> str:
+    state = "✅ 已啟用" if settings["enabled"] else "⛔ 已停用"
+    window = f"{settings['window_hours']} 小時內" if settings["window_hours"] else "累計 (不重置)"
+    return (
+        f"**發言懲罰系統**\n"
+        f"狀態: {state}\n"
+        f"發言上限: {settings['message_limit']} 則\n"
+        f"禁言時間: {settings['timeout_hours']} 小時\n"
+        f"計算方式: {window}"
+    )
+
+
+@bot.slash_command(name="punish_config", description="設定發言次數懲罰系統 (超過次數自動禁言)")
+@commands.has_role("admin")
+async def punish_config(
+    ctx,
+    enabled: bool = discord.Option(bool, description="啟用或停用懲罰系統", default=None, required=False),
+    limit: int = discord.Option(int, description="發言上限次數 (預設 10)", default=None, required=False, min_value=1),
+    hours: int = discord.Option(int, description="禁言時數 (預設 24，最多 672)", default=None, required=False, min_value=1, max_value=672),
+    window_hours: int = discord.Option(int, description="幾小時內計算，0 表示累計不重置", default=None, required=False, min_value=0),
+):
+    if enabled is None and limit is None and hours is None and window_hours is None:
+        settings = webpanel_db.get_punish_settings(ctx.guild.id)
+        await ctx.respond(_format_punish_settings(settings), ephemeral=True)
+        return
+
+    settings = webpanel_db.set_punish_settings(
+        ctx.guild.id,
+        enabled=enabled,
+        message_limit=limit,
+        timeout_hours=hours,
+        window_hours=window_hours,
+    )
+    await ctx.respond("已更新設定。\n" + _format_punish_settings(settings), ephemeral=True)
+
+
+@bot.slash_command(name="punish_status", description="查看發言次數 (不填成員則查看自己)")
+async def punish_status(ctx, member: discord.Member = None):
+    if ctx.guild is None:
+        await ctx.respond("這個指令只能在伺服器內使用。", ephemeral=True)
+        return
+
+    target = member or ctx.author
+    settings = webpanel_db.get_punish_settings(ctx.guild.id)
+    record = webpanel_db.get_message_count(ctx.guild.id, target.id)
+
+    if not settings["enabled"]:
+        await ctx.respond("本伺服器目前未啟用發言懲罰系統。", ephemeral=True)
+        return
+
+    if isinstance(target, discord.Member) and is_punish_exempt(target):
+        await ctx.respond(f"{target.mention} 不受發言次數限制 (管理權限)。", ephemeral=True)
+        return
+
+    remaining = max(settings["message_limit"] - record["count"], 0)
+    text = (
+        f"{target.mention} 已發言 **{record['count']} / {settings['message_limit']}** 則，"
+        f"還剩 **{remaining}** 則就會被禁言 {settings['timeout_hours']} 小時。"
+    )
+    if record.get("last_punished_at"):
+        text += f"\n上次被自動禁言: {record['last_punished_at']} (UTC)"
+    await ctx.respond(text, ephemeral=True)
+
+
+@bot.slash_command(name="punish_reset", description="重置成員的發言次數")
+@commands.has_role("admin")
+async def punish_reset(ctx, member: discord.Member):
+    webpanel_db.reset_message_count(ctx.guild.id, member.id)
+    await ctx.respond(f"已重置 {member.mention} 的發言次數。", ephemeral=True)
+
+
+@bot.slash_command(name="punish_ranking", description="查看發言次數排行 (接近上限的成員)")
+@commands.has_role("admin")
+async def punish_ranking(ctx):
+    settings = webpanel_db.get_punish_settings(ctx.guild.id)
+    rows = webpanel_db.list_message_counts(ctx.guild.id, limit=10)
+    if not rows:
+        await ctx.respond("目前沒有任何發言紀錄。", ephemeral=True)
+        return
+
+    lines = []
+    for row in rows:
+        member = ctx.guild.get_member(row["user_id"])
+        name = member.display_name if member else f"<@{row['user_id']}>"
+        lines.append(f"**{name}** - {row['count']} / {settings['message_limit']}")
+
+    embed = discord.Embed(
+        title="📊 發言次數統計",
+        description="\n".join(lines),
+        color=discord.Color.orange(),
+    )
+    await ctx.respond(embed=embed, ephemeral=True)
+
+
+is_punish_exempt = webpanel_punish.is_exempt
+
+
+async def handle_punish_quota(message):
+    """統計成員發言次數，超過上限就自動禁言。"""
+    settings = webpanel_db.get_punish_settings(message.guild.id)
+    if not settings["enabled"]:
+        return
+
+    member = message.author
+    if not isinstance(member, discord.Member) or is_punish_exempt(member):
+        return
+
+    limit = settings["message_limit"]
+    hours = settings["timeout_hours"]
+    count = webpanel_db.bump_message_count(message.guild.id, member.id, settings["window_hours"])
+    if count < limit:
+        return
+
+    # 先歸零，禁言結束後重新開始計算，避免解禁後每則訊息都再被禁言
+    webpanel_db.reset_message_count(message.guild.id, member.id, punished=True)
+
+    reason = f"發言次數達到上限 ({limit} 則)，自動禁言 {hours} 小時"
+    try:
+        await member.timeout_for(datetime.timedelta(hours=hours), reason=reason)
+    except discord.Forbidden:
+        print(f"自動禁言失敗 (權限不足): {member}")
+        return
+    except Exception as err:
+        print(f"自動禁言時發生錯誤: {err}")
+        return
+
+    try:
+        await message.channel.send(
+            f"🔇 {member.mention} 發言已達 {limit} 則上限，禁言 {hours} 小時。",
+            delete_after=30,
+        )
+    except discord.HTTPException:
+        pass
+
+
 @bot.event
 async def on_message(message):
     if message.author.bot:
@@ -253,9 +405,15 @@ async def on_message(message):
 
     if message.guild is not None:
         try:
-            webpanel_db.log_message(message)
+            saved = await webpanel_attachments.backup_message_attachments(message)
+            webpanel_db.log_message(message, attachments=saved)
         except Exception as err:
             print(f"記錄訊息失敗: {err}")
+
+        try:
+            await handle_punish_quota(message)
+        except Exception as err:
+            print(f"處理發言次數懲罰失敗: {err}")
 
     # 檢查是否在等待禁言名單中
     if message.author.id in pending_timeouts:

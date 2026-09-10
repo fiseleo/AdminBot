@@ -154,6 +154,7 @@ h1 { font-size: 24px; margin: 0 0 16px; }
 
 .tag-owned { background: rgba(88, 101, 242, 0.18); color: var(--primary); }
 .tag-muted { background: var(--bg); color: var(--muted); border: 1px solid var(--border); }
+.tag-danger { background: rgba(237, 66, 69, 0.18); color: var(--danger); }
 
 .table-wrap { overflow-x: auto; }
 
@@ -189,7 +190,7 @@ th { color: var(--muted); font-weight: 600; }
     max-width: 320px;
 }
 
-input[type="text"], select {
+input[type="text"], input[type="number"], select {
     padding: 8px 10px;
     border-radius: 6px;
     border: 1px solid var(--border);
@@ -199,3 +200,39 @@ input[type="text"], select {
 
 .pagination { margin-top: 16px; display: flex; gap: 12px; align-items: center; }
 .pagination a { color: var(--primary); text-decoration: none; }
+
+.stack-form label {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 14px;
+    color: var(--muted);
+}
+
+.stack-form label input { color: var(--text); }
+
+.switch-row {
+    flex-direction: row !important;
+    align-items: center;
+    gap: 8px !important;
+    color: var(--text) !important;
+}
+
+.inline-form { display: inline-block; margin-right: 6px; }
+
+.attachments { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+.attachments a {
+    color: var(--primary);
+    text-decoration: none;
+    font-size: 13px;
+}
+
+.attachments img {
+    display: block;
+    width: 72px;
+    height: 72px;
+    object-fit: cover;
+    border-radius: 6px;
+    border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+}
