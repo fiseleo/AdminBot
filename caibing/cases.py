@@ -284,50 +284,81 @@ async def generate_ai_case(
             else ""
         )
     )
-    user_prompt = (
-        f"請生成一位「{chosen_dept}」、難度「{chosen_diff}」的全新病例。\n"
-        f"{target_line}"
-        f"{dept_extra}"
-        f"難度說明：{diff_guide}\n"
-        "JSON 格式必須嚴格包含以下欄位：\n"
-        "{\n"
-        '  "name": "台灣常見姓名",\n'
-        '  "sex": "男 或 女",\n'
-        f'  "age": {age_spec},\n'
-        '  "ems_with": null 或 "陪同者稱謂(僅急診重症時填，如太太/兒子，一般門診請填 null)",\n'
-        '  "greet": "病人(或陪同者)進來時的第一句主訴，25-80字，不可洩漏病名",\n'
-        '  "diagnosis": "標準繁體中文主診斷名稱",\n'
-        '  "aliases": ["俗稱1", "常見別名", "English name", "常見縮寫"],\n'
-        '  "case_card": "完整詳細隱藏病史（現病史、伴隨症狀、重要陰性症狀、過去病史、用藥、生活史/旅遊史/接觸史、家族史），約150-260字",\n'
-        '  "vitals": {\n'
-        '    "體溫": "例如 38.4 °C ↑",\n'
-        '    "血壓": "例如 128/80 mmHg",\n'
-        '    "心跳": "例如 98 次/分",\n'
-        '    "呼吸": "例如 18 次/分",\n'
-        '    "血氧": "例如 98 %"\n'
-        '  },\n'
-        '  "exams": {\n'
-        '    "理學檢查": "具體理學檢查所見（多行）",\n'
-        '    "至少3-5項本病例最關鍵的檢查名稱（從：血液常規、生化、發炎指數、凝血與血栓、心肌酵素、胰臟酵素、動脈血氣體、鐵代謝、血紅素電泳、內分泌、甲狀腺功能、醛固酮／腎素、腫瘤標記、自體免疫抗體、免疫球蛋白、病毒抗體、寄生蟲抗體、藥物濃度、尿液常規、24小時尿液、腦脊髓液、關節液分析、胸部X光、腹部超音波、胸部／腹部／頭部電腦斷層、頭部／脊椎磁振造影、心電圖、心臟超音波、乳房攝影、胃鏡、大腸鏡、視力、眼壓、裂隙燈、眼底鏡、病理切片（部位）等挑選）": "含數值、單位、參考值與 ↑/↓/＊ 標記的報告"\n'
-        '  },\n'
-        '  "hints": [\n'
-        '    "劉主任第1段提示：指出應注意的症狀方向與建議開的檢查（不說病名）",\n'
-        '    "劉主任第2段提示：整合關鍵異常結果縮小範圍（不直接說病名）"\n'
-        '  ],\n'
-        '  "explanation": "結案臨床解析：100-180字，說明關鍵線索、檢查判讀與鑑別重點"\n'
-        "}"
-    )
+    compact_local = llm.is_gemini_all_cooling()
+    if compact_local:
+        user_prompt = (
+            f"請生成一位「{chosen_dept}」、難度「{chosen_diff}」的精簡新病例（單行壓縮 JSON，勿多餘空白）。\n"
+            f"{target_line}{dept_extra}"
+            'JSON 欄位：{"name":"台灣常見姓名","sex":"男或女",'
+            f'"age":{age_spec},'
+            '"ems_with":null或"陪同者","greet":"20-55字口語主訴(不洩漏病名)",'
+            '"diagnosis":"標準繁中病名","aliases":["俗稱","縮寫"],'
+            '"case_card":"70-110字隱藏病史(症狀、病史、用藥)","vitals":{"體溫":"...","血壓":"...","心跳":"...","呼吸":"...","血氧":"..."},'
+            '"exams":{"理學檢查":"2句關鍵理學所見"},'
+            '"hints":["劉主任提示1(不說病名)"],"explanation":"45-80字臨床解析"}'
+        )
+        req_max_tokens = 520
+    else:
+        user_prompt = (
+            f"請生成一位「{chosen_dept}」、難度「{chosen_diff}」的全新病例。\n"
+            f"{target_line}"
+            f"{dept_extra}"
+            f"難度說明：{diff_guide}\n"
+            "JSON 格式必須嚴格包含以下欄位：\n"
+            "{\n"
+            '  "name": "台灣常見姓名",\n'
+            '  "sex": "男 或 女",\n'
+            f'  "age": {age_spec},\n'
+            '  "ems_with": null 或 "陪同者稱謂(僅急診重症時填，如太太/兒子，一般門診請填 null)",\n'
+            '  "greet": "病人(或陪同者)進來時的第一句主訴，25-80字，不可洩漏病名",\n'
+            '  "diagnosis": "標準繁體中文主診斷名稱",\n'
+            '  "aliases": ["俗稱1", "常見別名", "English name", "常見縮寫"],\n'
+            '  "case_card": "隱藏病史（現病史、關鍵陰性症狀、過去病史與用藥/暴露史），精簡 90-140 字",\n'
+            '  "vitals": {\n'
+            '    "體溫": "例如 38.4 °C ↑",\n'
+            '    "血壓": "例如 128/80 mmHg",\n'
+            '    "心跳": "例如 98 次/分",\n'
+            '    "呼吸": "例如 18 次/分",\n'
+            '    "血氧": "例如 98 %"\n'
+            '  },\n'
+            '  "exams": {\n'
+            '    "理學檢查": "關鍵理學所見（2-3行）",\n'
+            '    "2-3項本病例最關鍵檢查名稱（如血液常規/生化/心肌酵素/胸部X光/電腦斷層/心電圖/尿液常規/病理切片等）": "簡潔異常數值與↑/↓/＊標記"\n'
+            '  },\n'
+            '  "hints": [\n'
+            '    "劉主任第1段提示（1-2句，不說病名）",\n'
+            '    "劉主任第2段提示（1-2句，不說病名）"\n'
+            '  ],\n'
+            '  "explanation": "結案臨床解析（60-110字）"\n'
+            "}"
+        )
+        req_max_tokens = 950
 
-    raw = await llm.chat_completion(
-        [{"role": "user", "content": user_prompt}],
-        system_prompt=system_prompt,
-        temperature=0.85,
-        max_tokens=1600,
-        json_mode=True,
-        thinking_level="MINIMAL",
-        timeout=50.0,
-    )
-    data = llm.extract_json_object(raw)
+    data: Dict[str, object] = {}
+    last_err: Optional[Exception] = None
+    for _attempt in range(2):
+        try:
+            raw = await llm.chat_completion(
+                [{"role": "user", "content": user_prompt}],
+                system_prompt=system_prompt,
+                temperature=0.8,
+                max_tokens=req_max_tokens,
+                json_mode=True,
+                thinking_level="MINIMAL",
+                timeout=35.0,
+            )
+            data = llm.extract_json_object(raw)
+            if (
+                str(data.get("diagnosis") or "").strip()
+                and str(data.get("greet") or "").strip()
+                and str(data.get("case_card") or "").strip()
+            ):
+                break
+            last_err = llm.LLMError("AI 生成病例資料不完整，請再試一次。")
+        except llm.LLMError as exc:
+            last_err = exc
+    else:
+        raise last_err or llm.LLMError("AI 生成病例失敗，請再試一次。")
 
     diagnosis = str(data.get("diagnosis") or "").strip()
     greet = str(data.get("greet") or "").strip()

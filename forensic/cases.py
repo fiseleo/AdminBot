@@ -200,43 +200,72 @@ async def generate_ai_case(
         if target_title
         else ""
     )
-    user_prompt = (
-        f"請生成一筆「{chosen_cat}」、難度「{chosen_diff}」的全新硬核法醫案件。\n"
-        f"{seed_line}"
-        "JSON 欄位格式如下：\n"
-        "{\n"
-        '  "title": "有懸疑感的案件標題（6-14字，不可洩漏死因）",\n'
-        '  "deceased_name": "台灣常見姓名",\n'
-        '  "sex": "男 或 女",\n'
-        '  "age": 整數年齡(16-80),\n'
-        '  "discovery_scene": "警方送驗簡報（發現地點、表象疑點、初步誤判，45-95字，不可洩漏真實死因）",\n'
-        '  "soup_surface": "海龜湯風格的離奇湯面（40-85字，強調反差與法醫關鍵動作，不可洩漏答案）",\n'
-        '  "manner_of_death": "他殺 或 意外 或 自殺 或 自然死",\n'
-        '  "cause_of_death": "標準繁體中文直接死因",\n'
-        '  "aliases": ["俗稱或簡稱1", "同義死因2", "英文術語"],\n'
-        '  "truth_summary": "完整案情真相與鑑識證據鏈（100-180字）",\n'
-        '  "key_elements": ["核心破案要素1", "核心破案要素2", "核心破案要素3"],\n'
-        '  "autopsy_card": "完整隱藏法醫檔案與現場經過（160-260字）",\n'
-        '  "exams": {\n'
-        '    "至少 5-6 項最關鍵的檢驗名稱（從：體表總檢、屍斑檢驗、屍僵評估、直腸溫度與死亡時間、眼結膜與口腔檢驗、頸部與皮膚外傷、防禦傷與指甲縫微物、開顱與腦部解剖、頸部軟組織與舌骨解剖、胸腔與心肺解剖、腹腔臟器解剖、胃內容物檢驗、血管與血栓檢驗、血液毒物篩檢、血液酒精濃度、一氧化碳與血紅素、氰化物與特殊毒物、重金屬與農藥篩檢、玻璃體液生化檢驗、矽藻檢驗、組織病理切片、火藥殘跡與彈道、血跡形態分析、DNA與體液比對、現場環境勘驗、死亡時間線與通聯、報案人與目擊者筆錄、家屬與病史背景 挑選）": "含法醫專業所見、數值參考值與 ↑/↓/＊ 標記的報告"\n'
-        '  },\n'
-        '  "hints": [\n'
-        '    "主任法醫第1段提示：指出應注意的矛盾並建議1-2項關鍵檢驗（不可洩漏死因）",\n'
-        '    "主任法醫第2段提示：整合關鍵異常檢驗指向核心機制（不可直接說出死因名稱）"\n'
-        '  ]\n'
-        "}"
-    )
+    compact_local = llm.is_gemini_all_cooling()
+    if compact_local:
+        user_prompt = (
+            f"請生成一筆「{chosen_cat}」、難度「{chosen_diff}」的精簡法醫案件（單行壓縮 JSON，勿多餘空白）。\n"
+            f"{seed_line}"
+            'JSON 欄位：{"title":"6-12字懸疑標題","deceased_name":"台灣姓名","sex":"男或女","age":40,'
+            '"discovery_scene":"40-70字警方初報(不洩漏死因)","soup_surface":"35-65字海龜湯湯面(不洩漏答案)",'
+            '"manner_of_death":"他殺/意外/自殺/自然死","cause_of_death":"標準死因","aliases":["別名"],'
+            '"truth_summary":"60-100字完整真相","key_elements":["要素1","要素2"],'
+            '"autopsy_card":"70-110字隱藏法醫檔案","exams":{"體表總檢":"簡短所見"},"hints":["提示1(不破梗)"]}'
+        )
+        req_max_tokens = 560
+    else:
+        user_prompt = (
+            f"請生成一筆「{chosen_cat}」、難度「{chosen_diff}」的全新硬核法醫案件。\n"
+            f"{seed_line}"
+            "JSON 欄位格式如下：\n"
+            "{\n"
+            '  "title": "有懸疑感的案件標題（6-14字，不可洩漏死因）",\n'
+            '  "deceased_name": "台灣常見姓名",\n'
+            '  "sex": "男 或 女",\n'
+            '  "age": 整數年齡(16-80),\n'
+            '  "discovery_scene": "警方送驗簡報（發現地點、表象疑點、初步誤判，45-95字，不可洩漏真實死因）",\n'
+            '  "soup_surface": "海龜湯風格的離奇湯面（40-85字，強調反差與法醫關鍵動作，不可洩漏答案）",\n'
+            '  "manner_of_death": "他殺 或 意外 或 自殺 或 自然死",\n'
+            '  "cause_of_death": "標準繁體中文直接死因",\n'
+            '  "aliases": ["俗稱或簡稱1", "同義死因2", "英文術語"],\n'
+            '  "truth_summary": "完整案情真相與鑑識證據鏈（70-120字）",\n'
+            '  "key_elements": ["核心破案要素1", "核心破案要素2", "核心破案要素3"],\n'
+            '  "autopsy_card": "精簡隱藏法醫檔案與現場經過（100-160字）",\n'
+            '  "exams": {\n'
+            '    "3-4項最關鍵法醫檢驗（如體表總檢/屍斑檢驗/開顱與腦部解剖/胸腔與心肺解剖/腹腔臟器解剖/血液毒物篩檢/氰化物與特殊毒物/玻璃體液生化檢驗/矽藻檢驗/現場環境勘驗等）": "簡潔法醫專業所見與↑/↓/＊標記"\n'
+            '  },\n'
+            '  "hints": [\n'
+            '    "主任法醫第1段提示（1-2句，不洩漏死因）",\n'
+            '    "主任法醫第2段提示（1-2句，不洩漏死因）"\n'
+            '  ]\n'
+            "}"
+        )
+        req_max_tokens = 1050
 
-    raw = await llm.chat_completion(
-        [{"role": "user", "content": user_prompt}],
-        system_prompt=system_prompt,
-        temperature=0.8,
-        max_tokens=1650,
-        json_mode=True,
-        thinking_level="MINIMAL",
-        timeout=45.0,
-    )
-    data = llm.extract_json_object(raw)
+    data: Dict[str, object] = {}
+    last_err: Optional[Exception] = None
+    for _attempt in range(2):
+        try:
+            raw = await llm.chat_completion(
+                [{"role": "user", "content": user_prompt}],
+                system_prompt=system_prompt,
+                temperature=0.75,
+                max_tokens=req_max_tokens,
+                json_mode=True,
+                thinking_level="MINIMAL",
+                timeout=35.0,
+            )
+            data = llm.extract_json_object(raw)
+            if (
+                str(data.get("cause_of_death") or target_cause or "").strip()
+                and str(data.get("discovery_scene") or "").strip()
+                and str(data.get("truth_summary") or "").strip()
+            ):
+                break
+            last_err = llm.LLMError("AI 生成法醫案件資料不完整，請再試一次。")
+        except llm.LLMError as exc:
+            last_err = exc
+    else:
+        raise last_err or llm.LLMError("AI 生成法醫案件失敗，請再試一次。")
 
     cause = str(data.get("cause_of_death") or target_cause or "").strip()
     scene = str(data.get("discovery_scene") or "").strip()

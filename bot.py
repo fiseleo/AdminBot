@@ -24,6 +24,7 @@ from caibing import db as caibing_db
 from caibing import engine as caibing_engine
 from caibing import exams as caibing_exams
 from caibing import llm as caibing_llm
+from caibing.progress import LocalLLMProgress
 from caibing import ui as caibing_ui
 from forensic import cases as forensic_cases
 from forensic import db as forensic_db
@@ -64,6 +65,41 @@ active_disease_games: dict[int, caibing_engine.DiseaseGame] = {}
 active_forensic_games: dict[int, forensic_engine.ForensicGame] = {}
 _admin_probe_sync_lock = asyncio.Lock()
 should_restart = False
+_BOT_OWNER_IDS: set[int] = set()
+
+
+async def _is_bot_owner(user_id: int) -> bool:
+    """驗證是否為 Bot 擁有者（Discord App 擁有者 / Team 成員，或 BOT_OWNER_IDS 環境變數）。"""
+    env_ids: set[int] = set()
+    raw_env = os.environ.get("BOT_OWNER_IDS", "").strip()
+    for part in raw_env.replace(";", ",").split(","):
+        digits = part.strip()
+        if digits.isdigit():
+            env_ids.add(int(digits))
+    if user_id in env_ids:
+        return True
+
+    if not _BOT_OWNER_IDS:
+        try:
+            app_info = await bot.application_info()
+            if getattr(app_info, "team", None):
+                for m in app_info.team.members:
+                    _BOT_OWNER_IDS.add(m.id)
+            elif getattr(app_info, "owner", None):
+                _BOT_OWNER_IDS.add(app_info.owner.id)
+        except Exception as e:
+            print(f"[whitelist] 取得 application_info 失敗: {e}")
+
+    return user_id in _BOT_OWNER_IDS
+
+
+def _ai_whitelist_blocked_msg(guild_id: int | None) -> str:
+    if not guild_id:
+        return "⛔ AI 遊戲（猜病／法醫）僅限在已開通白名單的 Discord 伺服器內遊玩，無法於私訊使用。"
+    return (
+        f"⛔ 此伺服器（ID: `{guild_id}`）尚未開通 AI 遊戲（猜病／法醫）白名單。\n"
+        "如需開通，請由 Bot 擁有者執行 `/whitelist_add`。"
+    )
 
 
 def normalize_answer(text: str) -> str:
@@ -1271,7 +1307,8 @@ async def handle_disease_message(message: discord.Message):
         if detected_exams:
             async with message.channel.typing():
                 try:
-                    results = await caibing_engine.order_exams(game, detected_exams)
+                    async with LocalLLMProgress(reply_to=message, label="開立檢查報告中"):
+                        results = await caibing_engine.order_exams(game, detected_exams)
                 except caibing_llm.LLMError as err:
                     await message.reply(f"❌ 開檢查失敗：{err}", mention_author=False)
                     return
@@ -1324,7 +1361,8 @@ async def handle_disease_message(message: discord.Message):
         # 2. 一般問診（含自然語言手術／處置與後果判定，問診次數無上限）
         async with message.channel.typing():
             try:
-                turn = await caibing_engine.ask_patient(game, content, message.author.display_name)
+                async with LocalLLMProgress(reply_to=message, label="病人回應中"):
+                    turn = await caibing_engine.ask_patient(game, content, message.author.display_name)
             except caibing_llm.LLMError as err:
                 await message.reply(f"❌ {err}", mention_author=False)
                 return
@@ -1366,7 +1404,7 @@ async def handle_disease_message(message: discord.Message):
                 await message.reply(embeds=[reply_embed, death_embed], mention_author=False)
         else:
             await message.reply(embed=reply_embed, mention_author=False)
-        await caibing_ui.refresh_chart_message(message.channel, game)
+        asyncio.create_task(caibing_ui.refresh_chart_message(message.channel, game))
 
 
 async def _start_malpractice_autopsy_from_button(
@@ -1376,6 +1414,12 @@ async def _start_malpractice_autopsy_from_button(
     channel = interaction.channel
     if channel is None:
         await interaction.response.send_message("無法在此頻道啟動法醫室。", ephemeral=True)
+        return
+    if not caibing_db.is_guild_whitelisted(interaction.guild_id):
+        await interaction.response.send_message(
+            _ai_whitelist_blocked_msg(interaction.guild_id),
+            ephemeral=True,
+        )
         return
     if (
         channel.id in active_forensic_games
@@ -1394,7 +1438,8 @@ async def _start_malpractice_autopsy_from_button(
         return
 
     await interaction.response.defer()
-    fcase = await forensic_cases.build_malpractice_case_from_record(rec)
+    async with LocalLLMProgress(channel=channel, label="建構醫療事故驗屍檔案中"):
+        fcase = await forensic_cases.build_malpractice_case_from_record(rec)
     fgame = forensic_engine.ForensicGame(
         channel_id=channel.id,
         starter_id=interaction.user.id,
@@ -1484,7 +1529,8 @@ async def handle_forensic_message(message: discord.Message):
         if detected_exams:
             async with message.channel.typing():
                 try:
-                    results = await forensic_engine.order_exams(game, detected_exams)
+                    async with LocalLLMProgress(reply_to=message, label="法醫鑑識化驗中"):
+                        results = await forensic_engine.order_exams(game, detected_exams)
                 except caibing_llm.LLMError as err:
                     await message.reply(f"❌ 執行鑑識失敗：{err}", mention_author=False)
                     return
@@ -1503,9 +1549,11 @@ async def handle_forensic_message(message: discord.Message):
         # 2. 專案詢問（法醫驗屍模式問法醫助理／刑警；海龜湯模式問是非主持人）
         async with message.channel.typing():
             try:
-                turn = await forensic_engine.ask_question(
-                    game, content, message.author.display_name
-                )
+                ask_label = "海龜湯主持人判讀中" if game.game_mode == "soup" else "法醫助理回覆中"
+                async with LocalLLMProgress(reply_to=message, label=ask_label):
+                    turn = await forensic_engine.ask_question(
+                        game, content, message.author.display_name
+                    )
             except caibing_llm.LLMError as err:
                 await message.reply(f"❌ {err}", mention_author=False)
                 return
@@ -1520,7 +1568,7 @@ async def handle_forensic_message(message: discord.Message):
             game, message.author.display_name, content, turn
         )
         await message.reply(embed=reply_embed, mention_author=False)
-        await forensic_ui.refresh_case_message(message.channel, game)
+        asyncio.create_task(forensic_ui.refresh_case_message(message.channel, game))
 
 @bot.slash_command(name="mc_status", description="查看 Minecraft 伺服器目前狀態")
 async def mc_status(ctx):
@@ -1803,15 +1851,9 @@ async def guess_student(
         print(f"猜謎指令發生錯誤: {e}")
         await ctx.followup.send("發生錯誤，請稍後再試。", ephemeral=True)
 
-@bot.slash_command(name="guess_disease", description="開始「猜病」：扮演醫師問診、開檢查，推理病人得了什麼病！")
+@bot.slash_command(name="guess_disease", description="開始「猜病」：由 AI 即時生成全新病例，扮演醫師問診、開檢查推理病因！")
 async def guess_disease(
     ctx,
-    mode: str = discord.Option(
-        str,
-        description="病例來源模式",
-        choices=["混合隨機", "內建病歷庫", "AI 新病例"],
-        default="混合隨機",
-    ),
     department: str = discord.Option(
         str,
         description="指定科別",
@@ -1824,13 +1866,10 @@ async def guess_disease(
         choices=caibing_cases.DIFFICULTIES,
         default="隨機",
     ),
-    case_no: str = discord.Option(
-        str,
-        description="指定固定病歷號（例如 1 或 0000001），留空則隨機派發",
-        default="",
-        required=False,
-    ),
 ):
+    if not caibing_db.is_guild_whitelisted(ctx.guild_id):
+        await ctx.respond(_ai_whitelist_blocked_msg(ctx.guild_id), ephemeral=True)
+        return
     if (
         ctx.channel.id in active_disease_games
         or ctx.channel.id in active_forensic_games
@@ -1842,55 +1881,22 @@ async def guess_disease(
         )
         return
 
+    if not caibing_llm.is_configured():
+        await ctx.respond("❌ 尚未設定任何 AI 供應商金鑰，無法生成病例！請管理員檢查 `.env`。", ephemeral=True)
+        return
+
     await ctx.defer()
 
-    chosen_case = None
     notice = ""
-
-    if case_no and case_no.strip():
-        chosen_case = caibing_cases.get_case_by_no(case_no.strip())
-        if chosen_case is None:
-            await ctx.followup.send(
-                f"❌ 找不到病歷號 `{case_no.strip()}`！請用 `/disease_cases` 查看候診區可用的病歷號（1 ~ {len(caibing_cases.BUILTIN_CASES)}）。",
-                ephemeral=True,
-            )
-            return
-    else:
-        use_ai = False
-        if mode == "AI 新病例":
-            use_ai = True
-        elif mode == "混合隨機" and caibing_llm.is_configured():
-            # 若該玩家已解完大半內建病例，提高 AI 生成比例；否則 50/50
-            solved_nos = caibing_db.get_solved_case_nos(ctx.author.id)
-            ai_prob = 0.7 if len(solved_nos) >= len(caibing_cases.BUILTIN_CASES) // 2 else 0.45
-            import random as _rand
-            use_ai = _rand.random() < ai_prob
-
-        if use_ai:
-            try:
-                chosen_case = await caibing_cases.generate_ai_case(
-                    department=department,
-                    difficulty=difficulty,
-                )
-            except caibing_llm.LLMError as err:
-                if mode == "AI 新病例":
-                    await ctx.followup.send(f"❌ 無法生成 AI 新病例：{err}", ephemeral=True)
-                    return
-                # 混合模式下 AI 生成失敗自動退回內建病例庫
-                notice = f"⚠️ AI 病例生成暫時忙碌（{err}），已改由內建病歷庫安排病人。\n"
-
-        if chosen_case is None:
-            solved_nos = caibing_db.get_solved_case_nos(ctx.author.id)
-            chosen_case = caibing_cases.pick_builtin_case(
+    try:
+        async with LocalLLMProgress(channel=ctx.channel, label="生成 AI 猜病新病例中"):
+            chosen_case = await caibing_cases.generate_ai_case(
                 department=department,
                 difficulty=difficulty,
-                exclude_nos=solved_nos,
             )
-
-    if not caibing_llm.is_configured():
-        notice += (
-            "⚠️ 尚未設定 `GEMINI_API_KEY`（免費 Gemma 4），目前僅可使用「🩺 開檢查」、「📞 打給劉主任」與精準「📝 下診斷」；設定後即可自由打字問診與 AI 語意判定！\n"
-        )
+    except caibing_llm.LLMError as err:
+        await ctx.followup.send(f"❌ 無法生成 AI 新病例：{err}", ephemeral=True)
+        return
 
     game = caibing_engine.DiseaseGame(
         channel_id=ctx.channel.id,
@@ -2046,6 +2052,24 @@ async def disease_rank(ctx):
     await ctx.respond(embed=embed)
 
 
+@bot.slash_command(name="kda_rank", description="查看猜病 KDA 排行榜（可切換「🩺 名醫 KDA」與「💀 死神醫死 KDA」）")
+async def kda_rank(
+    ctx,
+    board: str = discord.Option(
+        str,
+        description="預設顯示的 KDA 榜單",
+        choices=["🩺 名醫 KDA 榜", "💀 死神醫死 KDA 榜"],
+        default="🩺 名醫 KDA 榜",
+    ),
+):
+    mode = "reaper" if "死神" in board else "doctor"
+    rows = caibing_db.get_kda_leaderboard(mode=mode, limit=10)
+    me = caibing_db.get_user_kda_stats(ctx.author.id, mode=mode)
+    embed = caibing_ui.build_kda_embed(mode, rows, me)
+    view = caibing_ui.KdaBoardView(current_mode=mode)
+    await ctx.respond(embed=embed, view=view)
+
+
 @bot.slash_command(name="disease_help", description="查看猜病玩法規則與本院可開立檢查清單")
 async def disease_help(ctx):
     await ctx.respond(embed=caibing_ui.build_help_embed(), ephemeral=True)
@@ -2056,7 +2080,7 @@ async def disease_credits(ctx):
     await ctx.respond(embed=caibing_ui.build_credits_embed(), ephemeral=True)
 
 
-@bot.slash_command(name="forensic", description="開始「法醫驗屍」或「法醫海龜湯」：解剖鑑識、是非推理，找出遺體真正死因！")
+@bot.slash_command(name="forensic", description="開始「法醫驗屍」或「法醫海龜湯」：由 AI 即時生成全新案件，找出遺體真正死因！")
 async def forensic_start(
     ctx,
     game_mode: str = discord.Option(
@@ -2068,8 +2092,8 @@ async def forensic_start(
     source: str = discord.Option(
         str,
         description="案件來源",
-        choices=["混合隨機", "內建奇案庫", "AI 新案件", "🏥 醫療事故移送（猜病遺體）"],
-        default="混合隨機",
+        choices=["AI 新案件", "🏥 醫療事故移送（猜病遺體）"],
+        default="AI 新案件",
     ),
     category: str = discord.Option(
         str,
@@ -2083,13 +2107,16 @@ async def forensic_start(
         choices=forensic_cases.DIFFICULTIES,
         default="隨機",
     ),
-    case_no: str = discord.Option(
+    morgue_no: str = discord.Option(
         str,
-        description="指定案號（內建 F001~F020 或太平間編號如 M1），留空則依來源派發",
+        description="指定太平間遺體編號（例如 M1），留空則由 AI 生成全新案件",
         default="",
         required=False,
     ),
 ):
+    if not caibing_db.is_guild_whitelisted(ctx.guild_id):
+        await ctx.respond(_ai_whitelist_blocked_msg(ctx.guild_id), ephemeral=True)
+        return
     if (
         ctx.channel.id in active_forensic_games
         or ctx.channel.id in active_disease_games
@@ -2101,32 +2128,28 @@ async def forensic_start(
         )
         return
 
+    if not caibing_llm.is_configured():
+        await ctx.respond("❌ 尚未設定任何 AI 供應商金鑰，無法生成案件！請管理員檢查 `.env`。", ephemeral=True)
+        return
+
     await ctx.defer()
 
     internal_mode = "soup" if "海龜湯" in game_mode else "autopsy"
     chosen_case = None
     notice = ""
 
-    raw_no = (case_no or "").strip().upper()
+    raw_no = (morgue_no or "").strip().upper()
     if raw_no:
-        if raw_no.startswith("M") or raw_no.startswith("MED"):
-            digits = "".join(ch for ch in raw_no if ch.isdigit())
-            rec = forensic_db.get_morgue_corpse(int(digits)) if digits else None
-            if rec is None:
-                await ctx.followup.send(
-                    f"❌ 找不到醫療事故遺體編號 `{raw_no}`！請用 `/forensic_cases` 查看太平間清單。",
-                    ephemeral=True,
-                )
-                return
+        digits = "".join(ch for ch in raw_no if ch.isdigit())
+        rec = forensic_db.get_morgue_corpse(int(digits)) if digits else None
+        if rec is None:
+            await ctx.followup.send(
+                f"❌ 找不到醫療事故遺體編號 `{raw_no}`！請用 `/forensic_cases` 查看太平間清單。",
+                ephemeral=True,
+            )
+            return
+        async with LocalLLMProgress(channel=ctx.channel, label="建構醫療事故驗屍檔案中"):
             chosen_case = await forensic_cases.build_malpractice_case_from_record(rec)
-        else:
-            chosen_case = forensic_cases.get_case_by_no(raw_no)
-            if chosen_case is None:
-                await ctx.followup.send(
-                    f"❌ 找不到法醫案號 `{raw_no}`！請用 `/forensic_cases` 查看可用案號（F001 ~ F{len(forensic_cases.BUILTIN_CASES):03d}）。",
-                    ephemeral=True,
-                )
-                return
     elif "醫療事故" in source:
         rec = forensic_db.get_latest_morgue_corpse(
             ctx.guild.id if ctx.guild else None, unautopsied_first=True
@@ -2137,33 +2160,17 @@ async def forensic_start(
                 ephemeral=True,
             )
             return
-        chosen_case = await forensic_cases.build_malpractice_case_from_record(rec)
+        async with LocalLLMProgress(channel=ctx.channel, label="建構醫療事故驗屍檔案中"):
+            chosen_case = await forensic_cases.build_malpractice_case_from_record(rec)
     else:
-        use_ai = False
-        if source == "AI 新案件":
-            use_ai = True
-        elif source == "混合隨機" and caibing_llm.is_configured():
-            solved_nos = forensic_db.get_solved_case_nos(ctx.author.id)
-            ai_prob = 0.7 if len(solved_nos) >= len(forensic_cases.BUILTIN_CASES) // 2 else 0.45
-            import random as _rand
-            use_ai = _rand.random() < ai_prob
-
-        if use_ai:
-            try:
+        try:
+            async with LocalLLMProgress(channel=ctx.channel, label="生成 AI 法醫新案件中"):
                 chosen_case = await forensic_cases.generate_ai_case(
                     category=category, difficulty=difficulty
                 )
-            except caibing_llm.LLMError as err:
-                if source == "AI 新案件":
-                    await ctx.followup.send(f"❌ 無法生成 AI 法醫案件：{err}", ephemeral=True)
-                    return
-                notice = f"⚠️ AI 案件生成暫時忙碌（{err}），已改由內建奇案庫派發。\n"
-
-        if chosen_case is None:
-            solved_nos = forensic_db.get_solved_case_nos(ctx.author.id)
-            chosen_case = forensic_cases.pick_builtin_case(
-                category=category, difficulty=difficulty, exclude_nos=solved_nos
-            )
+        except caibing_llm.LLMError as err:
+            await ctx.followup.send(f"❌ 無法生成 AI 法醫案件：{err}", ephemeral=True)
+            return
 
     game = forensic_engine.ForensicGame(
         channel_id=ctx.channel.id,
@@ -2316,6 +2323,241 @@ async def forensic_rank(ctx):
 @bot.slash_command(name="forensic_help", description="查看法醫驗屍與法醫海龜湯玩法及可執行鑑識清單")
 async def forensic_help(ctx):
     await ctx.respond(embed=forensic_ui.build_help_embed(), ephemeral=True)
+
+
+# =====================================================================
+# AI 遊戲伺服器白名單管理（僅限 Bot 擁有者）
+# =====================================================================
+@bot.slash_command(name="whitelist_add", description="【擁有者專用】將伺服器加入 AI 遊戲（猜病／法醫）白名單")
+async def whitelist_add(
+    ctx,
+    guild_id: str = discord.Option(
+        str,
+        description="伺服器 ID（留空則預設為目前所在伺服器）",
+        default="",
+        required=False,
+    ),
+):
+    if not await _is_bot_owner(ctx.author.id):
+        await ctx.respond("⛔ 此指令僅限 Bot 擁有者使用。", ephemeral=True)
+        return
+
+    raw = (guild_id or "").strip()
+    if raw:
+        if not raw.isdigit():
+            await ctx.respond("❌ `guild_id` 必須為純數字的 Discord 伺服器 ID。", ephemeral=True)
+            return
+        target_gid = int(raw)
+    else:
+        if not ctx.guild_id:
+            await ctx.respond("❌ 在私訊中使用時請指定 `guild_id`。", ephemeral=True)
+            return
+        target_gid = int(ctx.guild_id)
+
+    guild = bot.get_guild(target_gid)
+    gname = guild.name if guild else "(未加入或名稱未知)"
+    caibing_db.add_allowed_guild(
+        target_gid,
+        guild_name=guild.name if guild else "",
+        added_by=f"{ctx.author} ({ctx.author.id})",
+    )
+    await ctx.respond(
+        f"✅ 已將伺服器 **{gname}**（ID: `{target_gid}`）加入 AI 遊戲白名單！\n"
+        "此伺服器現在可以使用 `/guess_disease` 與 `/forensic`。",
+        ephemeral=True,
+    )
+
+
+@bot.slash_command(name="whitelist_remove", description="【擁有者專用】將伺服器移出 AI 遊戲（猜病／法醫）白名單")
+async def whitelist_remove(
+    ctx,
+    guild_id: str = discord.Option(
+        str,
+        description="伺服器 ID（留空則預設為目前所在伺服器）",
+        default="",
+        required=False,
+    ),
+):
+    if not await _is_bot_owner(ctx.author.id):
+        await ctx.respond("⛔ 此指令僅限 Bot 擁有者使用。", ephemeral=True)
+        return
+
+    raw = (guild_id or "").strip()
+    if raw:
+        if not raw.isdigit():
+            await ctx.respond("❌ `guild_id` 必須為純數字的 Discord 伺服器 ID。", ephemeral=True)
+            return
+        target_gid = int(raw)
+    else:
+        if not ctx.guild_id:
+            await ctx.respond("❌ 在私訊中使用時請指定 `guild_id`。", ephemeral=True)
+            return
+        target_gid = int(ctx.guild_id)
+
+    guild = bot.get_guild(target_gid)
+    gname = guild.name if guild else f"ID {target_gid}"
+    removed = caibing_db.remove_allowed_guild(target_gid)
+    in_env = target_gid in caibing_db.get_env_allowed_guild_ids()
+
+    if in_env:
+        note = "⚠️ 但此伺服器仍寫在 `.env` 的 `AI_ALLOWED_GUILD_IDS` 中，若要完全停用請同步移除 `.env` 設定並重啟。"
+        prefix = f"🗑️ 已從動態白名單移除 **{gname}**（`{target_gid}`）。\n" if removed else f"ℹ️ **{gname}**（`{target_gid}`）不在動態白名單中。\n"
+        await ctx.respond(prefix + note, ephemeral=True)
+    elif removed:
+        await ctx.respond(
+            f"🗑️ 已將伺服器 **{gname}**（ID: `{target_gid}`）移出 AI 遊戲白名單。",
+            ephemeral=True,
+        )
+    else:
+        await ctx.respond(
+            f"ℹ️ 伺服器 **{gname}**（ID: `{target_gid}`）原本就不在白名單中。",
+            ephemeral=True,
+        )
+
+
+@bot.slash_command(name="whitelist_list", description="【擁有者專用】查看 AI 遊戲白名單與 Bot 已加入的伺服器列表")
+async def whitelist_list(ctx):
+    if not await _is_bot_owner(ctx.author.id):
+        await ctx.respond("⛔ 此指令僅限 Bot 擁有者使用。", ephemeral=True)
+        return
+
+    env_ids = caibing_db.get_env_allowed_guild_ids()
+    db_rows = caibing_db.list_db_allowed_guilds()
+    db_map = {int(r["guild_id"]): r for r in db_rows}
+    all_allowed = env_ids | set(db_map.keys())
+
+    embed = discord.Embed(
+        title="🛡️ AI 遊戲（猜病／法醫）伺服器白名單",
+        description=f"目前共開通 **{len(all_allowed)}** 個伺服器（Bot 共加入 **{len(bot.guilds)}** 個伺服器）。",
+        color=discord.Color.blue(),
+    )
+
+    if all_allowed:
+        lines = []
+        for gid in sorted(all_allowed):
+            g = bot.get_guild(gid)
+            gname = g.name if g else (db_map.get(gid, {}).get("guild_name") or "未加入 / 未知")
+            sources = []
+            if gid in env_ids:
+                sources.append(".env")
+            if gid in db_map:
+                sources.append("動態指令")
+            lines.append(f"✅ **{gname}** — `{gid}`（{' + '.join(sources)}）")
+        text = "\n".join(lines)
+        if len(text) > 1000:
+            text = text[:990] + "\n…"
+        embed.add_field(name="已開通白名單", value=text, inline=False)
+    else:
+        embed.add_field(
+            name="已開通白名單",
+            value="（目前為空，所有伺服器皆暫停使用 `/guess_disease` 與 `/forensic`。請在目標伺服器執行 `/whitelist_add` 開通）",
+            inline=False,
+        )
+
+    joined_lines = []
+    for g in sorted(bot.guilds, key=lambda x: x.name.lower()):
+        mark = "✅" if g.id in all_allowed else "⛔"
+        joined_lines.append(f"{mark} **{g.name}** — `{g.id}`（{g.member_count or '?'} 人）")
+    joined_text = "\n".join(joined_lines) if joined_lines else "（無）"
+    if len(joined_text) > 1000:
+        joined_text = joined_text[:990] + "\n…"
+    embed.add_field(name="Bot 目前所在伺服器總覽", value=joined_text, inline=False)
+    embed.set_footer(text="使用 /whitelist_add 或 /whitelist_remove（可填 guild_id）管理白名單")
+
+    await ctx.respond(embed=embed, ephemeral=True)
+
+
+# =====================================================================
+# 多雲端 AI 供應商開關與狀態監控（僅限 Bot 擁有者）
+# =====================================================================
+@bot.slash_command(name="ai_provider", description="【擁有者專用】動態啟用或停用指定雲端 AI 供應商")
+async def ai_provider_toggle(
+    ctx,
+    provider: str = discord.Option(
+        str,
+        description="選擇 AI 供應商",
+        choices=["Gemini", "Groq", "NVIDIA NIM", "Cloudflare", "OpenRouter", "OpenCode"],
+    ),
+    action: str = discord.Option(
+        str,
+        description="要執行的操作",
+        choices=["啟用", "停用"],
+    ),
+):
+    if not await _is_bot_owner(ctx.author.id):
+        await ctx.respond("⛔ 此指令僅限 Bot 擁有者使用。", ephemeral=True)
+        return
+
+    key_map = {
+        "Gemini": "gemini",
+        "Groq": "groq",
+        "NVIDIA NIM": "nvidia",
+        "Cloudflare": "cloudflare",
+        "OpenRouter": "openrouter",
+        "OpenCode": "opencode",
+    }
+    pkey = key_map[provider]
+    enable = action == "啟用"
+    caibing_db.set_provider_enabled(pkey, enable, updated_by=f"{ctx.author} ({ctx.author.id})")
+
+    statuses = {s["name"]: s for s in caibing_llm.get_providers_status()}
+    st = statuses.get(pkey, {})
+    warn = ""
+    if enable and not st.get("configured"):
+        warn = "\n⚠️ 注意：`.env` 尚未填入此供應商的 API 金鑰，填入並重啟容器後就會自動啟用。"
+
+    emoji = "✅" if enable else "⏸️"
+    await ctx.respond(
+        f"{emoji} 已**{action}** AI 供應商：**{provider}**（立即生效）。{warn}",
+        ephemeral=True,
+    )
+
+
+@bot.slash_command(name="ai_status", description="【擁有者專用】查看所有雲端 AI 供應商的啟用狀態、速度與冷卻情形")
+async def ai_status(ctx):
+    if not await _is_bot_owner(ctx.author.id):
+        await ctx.respond("⛔ 此指令僅限 Bot 擁有者使用。", ephemeral=True)
+        return
+
+    statuses = caibing_llm.get_providers_status()
+    active_cnt = sum(1 for s in statuses if s["configured"] and s["enabled"])
+    next_item = next((s for s in statuses if s.get("is_next")), None)
+    next_str = f"｜🏃 下一棒：**{next_item['label']}**" if next_item else ""
+    embed = discord.Embed(
+        title="🔄 多雲端 AI 輪流接力狀態總覽",
+        description=(
+            f"模式：**輪流接力（Round-Robin）**（單發不雙燒額度，每輪交棒平均分攤各家 RPM／日額度）\n"
+            f"目前共 **{active_cnt}** 家啟用在線{next_str}"
+        ),
+        color=discord.Color.green() if active_cnt > 0 else discord.Color.red(),
+    )
+    for s in statuses:
+        if not s["configured"]:
+            badge = "⚪ 未設金鑰"
+        elif not s["enabled"]:
+            badge = "⏸️ 已停用"
+        elif s["healthy_models"] == 0:
+            badge = "🟠 冷卻中"
+        else:
+            badge = "✅ 啟用中"
+
+        baton_tag = " 🏃**【下一棒】**" if s.get("is_next") else ""
+        ewma = s["ewma_sec"]
+        lat_str = f"`{ewma:.2f}s`" if isinstance(ewma, (int, float)) else "尚無紀錄"
+        calls = int(s.get("calls", 0))
+        models_str = "、".join(f"`{m}`" for m in s["models"][:3])
+        if len(s["models"]) > 3:
+            models_str += f" 等 {len(s['models'])} 顆"
+        embed.add_field(
+            name=f"第 {s['order']} 棒｜{badge}｜{s['label']}{baton_tag}",
+            value=(
+                f"已接力：`{calls}` 次｜健康模型：`{s['healthy_models']}/{s['total_models']}`｜平均延遲：{lat_str}\n"
+                f"模型：{models_str}"
+            ),
+            inline=False,
+        )
+    embed.set_footer(text="使用 /ai_provider 動態啟用／停用各供應商；失敗自動冷卻跳過並交棒下一家")
+    await ctx.respond(embed=embed, ephemeral=True)
 
 
 def _love_embed(target, result, revealed: int, spinning: str = None) -> discord.Embed:

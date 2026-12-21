@@ -233,7 +233,7 @@ def _build_patient_system_prompt(game: DiseaseGame, *, force_intervention: bool 
         "   - died：直接致命處置（摘除或切開致命器官心／腦／頭顱、劇毒／致死劑量、漂白水、主動脈剝離打溶栓、把休克／心梗／腦膜炎／子宮外孕破裂等危急重症趕回家不管，或在 harmed/critical 下繼續亂搞）。病人帶著無限信任斷氣身亡。\n"
         f"5. {mode_note}\n"
         f"6. outcome_type 非 \"died\" 時，patient_reply 與 outcome_report 嚴禁出現「{case.diagnosis}」或其英文／俗稱。\n"
-        "7. 台灣繁體中文口語，只輸出合法 JSON：\n"
+        "7. 全程嚴格使用台灣繁體中文口語（禁止出現簡體字），只輸出合法 JSON：\n"
         '{"patient_reply":"病人或家屬回應(1-3句,20-90字)","action_taken":null或"處置簡稱","outcome_type":"none|helpful|harmless|harmed|critical|died","outcome_report":null或"院方/手術室實際後果(2-3句)","cause_of_death":null或"僅died填簡明死因"}'
     )
 
@@ -275,10 +275,10 @@ async def _run_patient_interaction(
         convo,
         system_prompt=_build_patient_system_prompt(game, force_intervention=force_intervention),
         temperature=0.65,
-        max_tokens=380,
+        max_tokens=300,
         json_mode=True,
         thinking_level="MINIMAL",
-        timeout=25.0,
+        timeout=18.0,
     )
 
     try:

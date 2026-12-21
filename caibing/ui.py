@@ -7,6 +7,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 import discord
 
 from . import cases, db, engine, exams, images, llm
+from .progress import LocalLLMProgress
 
 DISCLAIMER_TEXT = "⚠️ 本遊戲純屬娛樂，AI 與病歷內容僅供遊戲參考，不能當作醫療建議。"
 
@@ -351,6 +352,9 @@ def settle_game_records(
         for uid, p in game.participants.items():
             if uid == primary_user_id:
                 continue
+            participated = (
+                p.questions > 0 or p.exams > 0 or p.interventions > 0 or p.chief_calls > 0
+            )
             db.record_game_result(
                 uid,
                 p.display_name,
@@ -360,6 +364,7 @@ def settle_game_records(
                 diagnosis=case.diagnosis,
                 questions_used=game.questions_used,
                 guesses_used=len(game.guesses),
+                kill_assisted=participated,
             )
     else:
         for uid, p in game.participants.items():
@@ -471,6 +476,115 @@ def build_result_embed(
     return embed
 
 
+def _kda_title(mode: str, k: int, d: int, a: int, kda: float) -> str:
+    if mode == "reaper":
+        if k >= 5 and kda >= 3.0:
+            return "☠️ 急診死神"
+        if k >= 3:
+            return "🔥 火化場 VIP"
+        if k >= 1:
+            return "🔪 手術室劊子手"
+        return "⚠️ 醫療糾紛共犯"
+    if k >= 5 and d == 0:
+        return "🏥 杏林聖手"
+    if kda >= 3.0 and (k + a) >= 3:
+        return "🩺 主治名醫"
+    if (k + a) >= 1:
+        return "💊 住院醫師"
+    return "🩹 實習菜鳥"
+
+
+def build_kda_embed(
+    mode: str,
+    rows: List[Dict[str, object]],
+    my_stats: Optional[Dict[str, object]] = None,
+) -> discord.Embed:
+    """建構猜病 KDA 排行榜（支援「名醫 KDA」與「死神醫死 KDA」雙模式）。"""
+    is_reaper = mode == "reaper"
+    if is_reaper:
+        title = "💀 猜病死神 KDA 榜（醫療事故殺人魔榜）"
+        subtitle = "**K** = 親手醫死病人 💀｜**D** = 失手救活 🩺｜**A** = 事故共犯助攻 🔪｜公式：`(K + A) / max(1, D)`"
+        color = discord.Color.dark_red()
+        empty_msg = "目前還沒有醫師成功醫死過病人！大家都太溫柔了嗎 😂"
+    else:
+        title = "🩺 猜病名醫 KDA 榜"
+        subtitle = "**K** = 確診救活 🩺｜**D** = 醫死病人 💀｜**A** = 會診助攻 🤝｜公式：`(K + A) / max(1, D)`"
+        color = discord.Color.teal()
+        empty_msg = "目前還沒有醫師有看診戰績喔！快用 `/guess_disease` 開始看診吧！"
+
+    embed = discord.Embed(title=title, description=subtitle, color=color)
+
+    if not rows:
+        embed.add_field(name="排行列表", value=empty_msg, inline=False)
+    else:
+        lines = []
+        for i, row in enumerate(rows, 1):
+            medal = "🥇" if i == 1 else "🥈" if i == 2 else "🥉" if i == 3 else f"`{i}.`"
+            k, d, a = int(row["k"]), int(row["d"]), int(row["a"])
+            kda = float(row["kda"])
+            played = int(row["played"])
+            perfect_tag = (
+                " ☠️零生還" if (row["perfect"] and is_reaper)
+                else (" ✨Perfect" if row["perfect"] else "")
+            )
+            tag = _kda_title(mode, k, d, a, kda)
+            lines.append(
+                f"{medal} **{row['username']}** — KDA **`{kda:.2f}`**{perfect_tag}｜`{k} / {d} / {a}`（{tag}，共 {played} 局）"
+            )
+        embed.add_field(name="TOP 10", value="\n".join(lines)[:1020], inline=False)
+
+    if my_stats:
+        mk, md, ma = int(my_stats["k"]), int(my_stats["d"]), int(my_stats["a"])
+        mkda = float(my_stats["kda"])
+        embed.set_footer(
+            text=(
+                f"你的排名：#{my_stats['rank']}｜KDA {mkda:.2f}（{mk}/{md}/{ma}）｜"
+                f"共參與 {my_stats['played']} 局｜點下方按鈕可切換名醫／死神榜"
+            )
+        )
+    else:
+        footer_hint = (
+            "你目前還沒沾過血，保持清白或去門診試試手氣 😂"
+            if is_reaper
+            else "你還沒有看診紀錄，快用 /guess_disease 開始看診！"
+        )
+        embed.set_footer(text=footer_hint)
+    return embed
+
+
+class KdaBoardView(discord.ui.View):
+    """KDA 排行榜互動切換按鈕列（🩺 名醫 KDA ⇄ 💀 死神醫死 KDA）。"""
+
+    def __init__(self, current_mode: str = "doctor") -> None:
+        super().__init__(timeout=180)
+        self.current_mode = current_mode
+        self._sync_styles()
+
+    def _sync_styles(self) -> None:
+        self.doctor_btn.style = (
+            discord.ButtonStyle.success if self.current_mode == "doctor" else discord.ButtonStyle.secondary
+        )
+        self.reaper_btn.style = (
+            discord.ButtonStyle.danger if self.current_mode == "reaper" else discord.ButtonStyle.secondary
+        )
+
+    @discord.ui.button(label="名醫 KDA 榜", emoji="🩺", style=discord.ButtonStyle.success)
+    async def doctor_btn(self, button: discord.ui.Button, interaction: discord.Interaction) -> None:
+        self.current_mode = "doctor"
+        self._sync_styles()
+        rows = db.get_kda_leaderboard("doctor", limit=10)
+        me = db.get_user_kda_stats(interaction.user.id, "doctor")
+        await interaction.response.edit_message(embed=build_kda_embed("doctor", rows, me), view=self)
+
+    @discord.ui.button(label="死神醫死 KDA 榜", emoji="💀", style=discord.ButtonStyle.secondary)
+    async def reaper_btn(self, button: discord.ui.Button, interaction: discord.Interaction) -> None:
+        self.current_mode = "reaper"
+        self._sync_styles()
+        rows = db.get_kda_leaderboard("reaper", limit=10)
+        me = db.get_user_kda_stats(interaction.user.id, "reaper")
+        await interaction.response.edit_message(embed=build_kda_embed("reaper", rows, me), view=self)
+
+
 def build_help_embed() -> discord.Embed:
     embed = discord.Embed(
         title="🏥 猜病玩法說明",
@@ -571,9 +685,10 @@ class DiagnosisModal(discord.ui.Modal):
                 await interaction.followup.send("這場看診剛剛已經結束了。", ephemeral=True)
                 return
             try:
-                res = await engine.submit_diagnosis(
-                    self.game, guess_text, speaker_name=interaction.user.display_name
-                )
+                async with LocalLLMProgress(channel=interaction.channel, label="判定診斷結果中"):
+                    res = await engine.submit_diagnosis(
+                        self.game, guess_text, speaker_name=interaction.user.display_name
+                    )
             except llm.LLMError as err:
                 await interaction.followup.send(f"❌ {err}", ephemeral=True)
                 return
@@ -856,7 +971,8 @@ class ExamOrderView(discord.ui.View):
             if self.game.status != "playing":
                 return
             try:
-                results = await engine.order_exams(self.game, chosen)
+                async with LocalLLMProgress(channel=interaction.channel, label="開立檢查報告中"):
+                    results = await engine.order_exams(self.game, chosen)
             except llm.LLMError as err:
                 await interaction.followup.send(f"❌ 開檢查失敗：{err}", ephemeral=True)
                 return
@@ -934,9 +1050,10 @@ class InterventionModal(discord.ui.Modal):
                 await interaction.followup.send("這場看診剛剛已經結束了。", ephemeral=True)
                 return
             try:
-                turn = await engine.perform_intervention(
-                    self.game, order_text, interaction.user.display_name
-                )
+                async with LocalLLMProgress(channel=interaction.channel, label="執行手術／處置評估中"):
+                    turn = await engine.perform_intervention(
+                        self.game, order_text, interaction.user.display_name
+                    )
             except llm.LLMError as err:
                 await interaction.followup.send(f"❌ {err}", ephemeral=True)
                 return
@@ -1242,9 +1359,10 @@ class ClinicControlView(discord.ui.View):
                 await interaction.followup.send("這場看診已經結束了。", ephemeral=True)
                 return
             try:
-                hint = await engine.ask_chief_liu(
-                    self.game, caller_name=interaction.user.display_name
-                )
+                async with LocalLLMProgress(channel=interaction.channel, label="聯繫劉主任會診中"):
+                    hint = await engine.ask_chief_liu(
+                        self.game, caller_name=interaction.user.display_name
+                    )
             except llm.LLMError as err:
                 await interaction.followup.send(f"❌ {err}", ephemeral=True)
                 return

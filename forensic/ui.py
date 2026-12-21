@@ -7,6 +7,7 @@ from typing import Awaitable, Callable, Dict, List, Optional, Tuple
 import discord
 
 from caibing import llm
+from caibing.progress import LocalLLMProgress
 from . import cases, db, engine, exams
 
 DISCLAIMER_TEXT = "⚖️ 本遊戲純屬法醫推理與科普娛樂，所有虛構案件與數值僅供教學推演。"
@@ -451,13 +452,14 @@ class ConclusionModal(discord.ui.Modal):
                 await interaction.followup.send("這起案件剛剛已經結案了。", ephemeral=True)
                 return
             try:
-                res = await engine.submit_conclusion(
-                    self.game,
-                    manner=manner,
-                    cause_or_truth=cause_or_truth,
-                    mechanism=mechanism,
-                    speaker_name=interaction.user.display_name,
-                )
+                async with LocalLLMProgress(channel=interaction.channel, label="審核驗屍結論中"):
+                    res = await engine.submit_conclusion(
+                        self.game,
+                        manner=manner,
+                        cause_or_truth=cause_or_truth,
+                        mechanism=mechanism,
+                        speaker_name=interaction.user.display_name,
+                    )
             except llm.LLMError as err:
                 await interaction.followup.send(f"❌ {err}", ephemeral=True)
                 return
@@ -596,7 +598,8 @@ class ForensicExamView(discord.ui.View):
             if self.game.status != "playing":
                 return
             try:
-                results = await engine.order_exams(self.game, selected)
+                async with LocalLLMProgress(channel=interaction.channel, label="法醫鑑識化驗中"):
+                    results = await engine.order_exams(self.game, selected)
             except llm.LLMError as err:
                 await interaction.followup.send(f"❌ 執行鑑識失敗：{err}", ephemeral=True)
                 return
@@ -856,7 +859,8 @@ class ForensicControlView(discord.ui.View):
                 await interaction.followup.send("這起案件剛剛已經結案了。", ephemeral=True)
                 return
             try:
-                hint = await engine.ask_chief_forensic(self.game, interaction.user.display_name)
+                async with LocalLLMProgress(channel=interaction.channel, label="請示主任法醫中"):
+                    hint = await engine.ask_chief_forensic(self.game, interaction.user.display_name)
             except llm.LLMError as err:
                 await interaction.followup.send(f"❌ {err}", ephemeral=True)
                 return
