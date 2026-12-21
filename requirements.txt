@@ -11,3 +11,4 @@ httpx
 python-multipart
 psutil
 mcstatus
+certifi>=2026.10.19

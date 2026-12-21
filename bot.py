@@ -1,5 +1,8 @@
 import discord
+import csv
 import datetime
+import io
+import re
 import sys
 import os
 import audioop
@@ -13,6 +16,20 @@ from discord.ext import commands, tasks
 import DownloadStudent
 import GuessStudent
 import GuessRankSQL
+import RandomLove
+import FbLink
+import probe_db
+from caibing import cases as caibing_cases
+from caibing import db as caibing_db
+from caibing import engine as caibing_engine
+from caibing import exams as caibing_exams
+from caibing import llm as caibing_llm
+from caibing import ui as caibing_ui
+from forensic import cases as forensic_cases
+from forensic import db as forensic_db
+from forensic import engine as forensic_engine
+from forensic import exams as forensic_exams
+from forensic import ui as forensic_ui
 from webpanel import config as webpanel_config
 from webpanel import db as webpanel_db
 from webpanel import punish as webpanel_punish
@@ -41,6 +58,11 @@ MC_SERVER_PORT = int(os.environ.get("MC_SERVER_PORT", "25565") or 25565)
 pending_timeouts = {}
 # 儲存猜謎遊戲狀態 {channel_id: {"answer": "Name"}}
 active_games = {}
+# 儲存猜病遊戲狀態 {channel_id: DiseaseGame}
+active_disease_games: dict[int, caibing_engine.DiseaseGame] = {}
+# 儲存法醫驗屍／法醫海龜湯遊戲狀態 {channel_id: ForensicGame}
+active_forensic_games: dict[int, forensic_engine.ForensicGame] = {}
+_admin_probe_sync_lock = asyncio.Lock()
 should_restart = False
 
 
@@ -88,11 +110,128 @@ def get_response_text(lang: str, key: str, **kwargs) -> str:
 async def on_ready():
     print(f"{bot.user} 已上線!")
     GuessRankSQL.init_db()
+    caibing_db.init_db()
+    forensic_db.init_db()
     webpanel_db.init_db()
+    probe_db.init_db()
+    asyncio.create_task(_sync_adminbot_guilds())
     if not temp_voice_cleanup.is_running():
         temp_voice_cleanup.start()
     if not attachment_cleanup.is_running():
         attachment_cleanup.start()
+    if not disease_game_cleanup.is_running():
+        disease_game_cleanup.start()
+
+
+async def _sync_single_admin_guild(guild: discord.Guild) -> dict[str, int]:
+    """確保主 Bot 所在伺服器（群組 A）已完整載入成員並寫入共用 probe_members.db。"""
+    if not guild.chunked:
+        try:
+            await asyncio.wait_for(guild.chunk(cache=True), timeout=30.0)
+        except Exception as err:
+            print(f"同步本伺服器成員 chunk 失敗 ({guild.name} / {guild.id}): {err}")
+
+    members = list(guild.members)
+    expected = guild.member_count or 0
+    if expected > 0 and len(members) < expected * 0.9:
+        try:
+            fetched = []
+            async for member in guild.fetch_members(limit=None):
+                fetched.append(member)
+            if len(fetched) >= len(members):
+                members = fetched
+        except Exception as err:
+            print(f"同步本伺服器 fetch_members 失敗 ({guild.name} / {guild.id}): {err}")
+
+    records = [probe_db.extract_member_record(m) for m in members]
+    return await asyncio.to_thread(
+        probe_db.sync_guild_members,
+        guild.id,
+        guild.name,
+        records,
+        "admin",
+    )
+
+
+async def _sync_adminbot_guilds() -> None:
+    async with _admin_probe_sync_lock:
+        for guild in list(bot.guilds):
+            try:
+                await _sync_single_admin_guild(guild)
+            except Exception as err:
+                print(f"啟動同步伺服器失敗 ({guild.name} / {guild.id}): {err}")
+
+
+@bot.listen()
+async def on_member_join(member: discord.Member):
+    try:
+        record = probe_db.extract_member_record(member)
+        await asyncio.to_thread(
+            probe_db.upsert_member,
+            member.guild.id,
+            member.guild.name,
+            record,
+            "admin",
+        )
+    except Exception as err:
+        print(f"記錄新成員至 probe_db 失敗 ({member.guild.id}/{member.id}): {err}")
+
+
+@bot.listen()
+async def on_member_remove(member: discord.Member):
+    try:
+        await asyncio.to_thread(probe_db.mark_member_left, member.guild.id, member.id)
+    except Exception as err:
+        print(f"標記成員離開 probe_db 失敗 ({member.guild.id}/{member.id}): {err}")
+
+
+@tasks.loop(minutes=5)
+async def disease_game_cleanup():
+    """自動清理閒置逾時的猜病局與法醫局，避免長期佔用頻道。"""
+    expired_ids = [
+        cid for cid, game in list(active_disease_games.items())
+        if game.status != "playing" or game.is_expired
+    ]
+    for cid in expired_ids:
+        game = active_disease_games.pop(cid, None)
+        if game is None or game.status != "playing":
+            continue
+        game.status = "gave_up"
+        channel = bot.get_channel(cid)
+        if channel is not None:
+            try:
+                await channel.send(
+                    f"⏰ 超過 {caibing_engine.IDLE_TIMEOUT_MINUTES} 分鐘無互動，本場猜病自動結束。",
+                    embed=caibing_ui.build_result_embed(game),
+                )
+                await caibing_ui.refresh_chart_message(channel, game)
+            except discord.HTTPException:
+                pass
+
+    expired_forensic = [
+        cid for cid, fgame in list(active_forensic_games.items())
+        if fgame.status != "playing" or fgame.is_expired
+    ]
+    for cid in expired_forensic:
+        fgame = active_forensic_games.pop(cid, None)
+        if fgame is None or fgame.status != "playing":
+            continue
+        fgame.status = "gave_up"
+        channel = bot.get_channel(cid)
+        if channel is not None:
+            try:
+                await channel.send(
+                    f"⏰ 超過 {forensic_engine.IDLE_TIMEOUT_MINUTES} 分鐘無互動，本場法醫專案自動結案。",
+                    embed=forensic_ui.build_result_embed(fgame),
+                )
+                await forensic_ui.refresh_case_message(channel, fgame)
+            except discord.HTTPException:
+                pass
+
+
+@disease_game_cleanup.before_loop
+async def disease_game_cleanup_before_loop():
+    await bot.wait_until_ready()
 
 
 @tasks.loop(hours=24)
@@ -262,6 +401,22 @@ async def clear_person(ctx, member: discord.Member, amount: int):
     deleted = await ctx.channel.purge(limit=amount, check=is_member)
     await ctx.respond(f"已清除 {len(deleted)} 則來自 {member.mention} 的訊息。", delete_after=3)
 
+@bot.slash_command(name="clear_since_join", description="清除機器人加入伺服器後至今的所有訊息")
+@commands.has_role("admin")
+async def clear_since_join(ctx):
+    joined_at = ctx.guild.me.joined_at
+    if joined_at is None:
+        await ctx.respond("無法取得機器人加入時間。", ephemeral=True)
+        return
+
+    # 訊息量可能很大，且超過 14 天的訊息需逐則刪除，先延遲回應避免互動逾時
+    await ctx.defer(ephemeral=True)
+    deleted = await ctx.channel.purge(limit=None, after=joined_at)
+    await ctx.followup.send(
+        f"已清除自 {discord.utils.format_dt(joined_at, 'F')} 以來的 {len(deleted)} 則訊息。",
+        ephemeral=True,
+    )
+
 
 def _format_punish_settings(settings: dict) -> str:
     state = "✅ 已啟用" if settings["enabled"] else "⛔ 已停用"
@@ -271,7 +426,8 @@ def _format_punish_settings(settings: dict) -> str:
         f"狀態: {state}\n"
         f"發言上限: {settings['message_limit']} 則\n"
         f"禁言時間: {settings['timeout_hours']} 小時\n"
-        f"計算方式: {window}"
+        f"計算方式: {window}\n"
+        f"適用對象: 只有 `/punish_add` 加入名單的成員 (目前 {settings.get('target_count', 0)} 人)"
     )
 
 
@@ -286,6 +442,7 @@ async def punish_config(
 ):
     if enabled is None and limit is None and hours is None and window_hours is None:
         settings = webpanel_db.get_punish_settings(ctx.guild.id)
+        settings["target_count"] = len(webpanel_db.list_punish_targets(ctx.guild.id))
         await ctx.respond(_format_punish_settings(settings), ephemeral=True)
         return
 
@@ -296,6 +453,7 @@ async def punish_config(
         timeout_hours=hours,
         window_hours=window_hours,
     )
+    settings["target_count"] = len(webpanel_db.list_punish_targets(ctx.guild.id))
     await ctx.respond("已更新設定。\n" + _format_punish_settings(settings), ephemeral=True)
 
 
@@ -307,24 +465,112 @@ async def punish_status(ctx, member: discord.Member = None):
 
     target = member or ctx.author
     settings = webpanel_db.get_punish_settings(ctx.guild.id)
-    record = webpanel_db.get_message_count(ctx.guild.id, target.id)
-
     if not settings["enabled"]:
         await ctx.respond("本伺服器目前未啟用發言懲罰系統。", ephemeral=True)
         return
 
-    if isinstance(target, discord.Member) and is_punish_exempt(target):
-        await ctx.respond(f"{target.mention} 不受發言次數限制 (管理權限)。", ephemeral=True)
+    effective = webpanel_db.get_effective_punish_settings(ctx.guild.id, target.id)
+    if effective is None:
+        await ctx.respond(
+            f"{target.mention} 不在發言限制名單內，可用 `/punish_add` 加入。", ephemeral=True
+        )
         return
 
-    remaining = max(settings["message_limit"] - record["count"], 0)
+    if isinstance(target, discord.Member) and is_punish_exempt(target):
+        await ctx.respond(f"{target.mention} 有管理權限，實際上不會被禁言。", ephemeral=True)
+        return
+
+    record = webpanel_db.get_message_count(ctx.guild.id, target.id)
+    remaining = max(effective["message_limit"] - record["count"], 0)
     text = (
-        f"{target.mention} 已發言 **{record['count']} / {settings['message_limit']}** 則，"
-        f"還剩 **{remaining}** 則就會被禁言 {settings['timeout_hours']} 小時。"
+        f"{target.mention} 已發言 **{record['count']} / {effective['message_limit']}** 則，"
+        f"還剩 **{remaining}** 則就會被禁言 {effective['timeout_hours']} 小時。"
     )
     if record.get("last_punished_at"):
         text += f"\n上次被自動禁言: {record['last_punished_at']} (UTC)"
     await ctx.respond(text, ephemeral=True)
+
+
+@bot.slash_command(name="punish_add", description="把成員加入發言限制名單 (只有名單內的人會被禁言)")
+@commands.has_role("admin")
+async def punish_add(
+    ctx,
+    member: discord.Member,
+    message_limit: int = discord.Option(int, description="這名成員的發言上限 (不填則用伺服器預設)", default=None, required=False, min_value=1),
+    timeout_hours: int = discord.Option(int, description="禁言時數 (不填則用伺服器預設)", default=None, required=False, min_value=1, max_value=672),
+    window_hours: int = discord.Option(int, description="幾小時內計算，0 表示累計不重置", default=None, required=False, min_value=0),
+):
+    if message_limit is not None and message_limit < 1:
+        await ctx.respond("發言上限必須至少為 1。", ephemeral=True)
+        return
+    if timeout_hours is not None and not 1 <= timeout_hours <= 672:
+        await ctx.respond("禁言時數必須介於 1 到 672 小時 (28 天)。", ephemeral=True)
+        return
+    if window_hours is not None and window_hours < 0:
+        await ctx.respond("計算時間窗不可為負數。", ephemeral=True)
+        return
+
+    webpanel_db.add_punish_target(
+        ctx.guild.id,
+        member.id,
+        str(member),
+        message_limit=message_limit,
+        timeout_hours=timeout_hours,
+        window_hours=window_hours,
+        added_by=str(ctx.author),
+    )
+    webpanel_db.reset_message_count(ctx.guild.id, member.id)
+    effective = webpanel_db.get_effective_punish_settings(ctx.guild.id, member.id)
+
+    settings = webpanel_db.get_punish_settings(ctx.guild.id)
+    note = "" if settings["enabled"] else "\n⚠️ 發言懲罰系統目前為關閉狀態，需在管理面板啟用後才會生效。"
+    if is_punish_exempt(member):
+        note += "\n⚠️ 這名成員有管理權限，不會被自動禁言。"
+
+    await ctx.respond(
+        f"已把 {member.mention} 加入發言限制名單："
+        f"上限 **{effective['message_limit']}** 則，超過禁言 **{effective['timeout_hours']}** 小時"
+        + (f"，每 {effective['window_hours']} 小時重新計算" if effective["window_hours"] else "")
+        + f"。{note}",
+        ephemeral=True,
+    )
+
+
+@bot.slash_command(name="punish_remove", description="把成員移出發言限制名單")
+@commands.has_role("admin")
+async def punish_remove(ctx, member: discord.Member):
+    if webpanel_db.remove_punish_target(ctx.guild.id, member.id):
+        webpanel_db.reset_message_count(ctx.guild.id, member.id)
+        await ctx.respond(f"已把 {member.mention} 移出發言限制名單。", ephemeral=True)
+    else:
+        await ctx.respond(f"{member.mention} 本來就不在名單內。", ephemeral=True)
+
+
+@bot.slash_command(name="punish_list", description="查看發言限制名單")
+@commands.has_role("admin")
+async def punish_list(ctx):
+    rows = webpanel_db.list_punish_targets(ctx.guild.id)
+    if not rows:
+        await ctx.respond("目前沒有任何成員被加入發言限制名單。", ephemeral=True)
+        return
+
+    lines = []
+    for row in rows:
+        member = ctx.guild.get_member(row["user_id"])
+        name = member.display_name if member else (row["user_name"] or f"<@{row['user_id']}>")
+        lines.append(
+            f"**{name}** - {row['count']} / {row['message_limit']} 則，禁言 {row['timeout_hours']} 小時"
+        )
+
+    settings = webpanel_db.get_punish_settings(ctx.guild.id)
+    embed = discord.Embed(
+        title="📋 發言限制名單",
+        description="\n".join(lines),
+        color=discord.Color.orange(),
+    )
+    if not settings["enabled"]:
+        embed.set_footer(text="⚠️ 發言懲罰系統目前為關閉狀態")
+    await ctx.respond(embed=embed, ephemeral=True)
 
 
 @bot.slash_command(name="punish_reset", description="重置成員的發言次數")
@@ -334,20 +580,19 @@ async def punish_reset(ctx, member: discord.Member):
     await ctx.respond(f"已重置 {member.mention} 的發言次數。", ephemeral=True)
 
 
-@bot.slash_command(name="punish_ranking", description="查看發言次數排行 (接近上限的成員)")
+@bot.slash_command(name="punish_ranking", description="查看名單成員的發言次數排行")
 @commands.has_role("admin")
 async def punish_ranking(ctx):
-    settings = webpanel_db.get_punish_settings(ctx.guild.id)
-    rows = webpanel_db.list_message_counts(ctx.guild.id, limit=10)
+    rows = webpanel_db.list_punish_targets(ctx.guild.id)[:10]
     if not rows:
-        await ctx.respond("目前沒有任何發言紀錄。", ephemeral=True)
+        await ctx.respond("目前沒有任何成員被加入發言限制名單。", ephemeral=True)
         return
 
     lines = []
     for row in rows:
         member = ctx.guild.get_member(row["user_id"])
-        name = member.display_name if member else f"<@{row['user_id']}>"
-        lines.append(f"**{name}** - {row['count']} / {settings['message_limit']}")
+        name = member.display_name if member else (row["user_name"] or f"<@{row['user_id']}>")
+        lines.append(f"**{name}** - {row['count']} / {row['message_limit']}")
 
     embed = discord.Embed(
         title="📊 發言次數統計",
@@ -357,17 +602,425 @@ async def punish_ranking(ctx):
     await ctx.respond(embed=embed, ephemeral=True)
 
 
+@bot.slash_command(name="lurkers", description="查看潛水名單 (超過指定天數沒有發言的成員)")
+@commands.has_role("admin")
+async def lurkers(
+    ctx,
+    days: int = discord.Option(int, description="幾天內沒發言算潛水 (預設 30)", default=30, required=False, min_value=1, max_value=3650),
+):
+    await ctx.defer(ephemeral=True)
+
+    now = datetime.datetime.utcnow()
+    cutoff = now - datetime.timedelta(days=days)
+    cutoff_iso = cutoff.isoformat()
+    last_times = webpanel_db.last_message_times(ctx.guild.id)
+
+    entries = []
+    for member in ctx.guild.members:
+        if member.bot:
+            continue
+        # 加入時間還不到指定天數的新成員不算潛水
+        if member.joined_at and member.joined_at.replace(tzinfo=None) > cutoff:
+            continue
+        last_at = last_times.get(member.id)
+        if last_at and last_at >= cutoff_iso:
+            continue
+        entries.append((last_at or "", member))
+
+    # 從沒發言的排最前面，其次是最久沒發言的
+    entries.sort(key=lambda item: item[0])
+
+    if not entries:
+        await ctx.followup.send(f"最近 {days} 天內所有成員都有發言，沒有潛水的人 🎉", ephemeral=True)
+        return
+
+    lines = []
+    for last_at, member in entries:
+        if last_at:
+            last_dt = datetime.datetime.fromisoformat(last_at).replace(tzinfo=datetime.timezone.utc)
+            lines.append(f"{member.mention} - 最後發言 {discord.utils.format_dt(last_dt, 'R')}")
+        else:
+            lines.append(f"{member.mention} - 沒有發言紀錄")
+
+    note = ""
+    first_at = webpanel_db.first_message_time(ctx.guild.id)
+    if first_at is None or first_at > cutoff_iso:
+        note = "⚠️ 訊息紀錄不足指定天數，「沒有發言紀錄」的成員可能在紀錄開始前有發言過。"
+
+    title = f"🤿 潛水名單 ({len(entries)} 人，{days} 天內未發言)"
+    description = "\n".join(lines)
+    if len(description) <= 4000:
+        embed = discord.Embed(title=title, description=description, color=discord.Color.blue())
+        if note:
+            embed.set_footer(text=note)
+        await ctx.followup.send(embed=embed, ephemeral=True)
+        return
+
+    # 名單太長塞不進 embed，改成文字檔
+    file_lines = []
+    for last_at, member in entries:
+        file_lines.append(f"{member.display_name} ({member}, {member.id}) - {last_at or '沒有發言紀錄'}")
+    content = "\n".join(file_lines)
+    if note:
+        content = note + "\n\n" + content
+    file = discord.File(io.BytesIO(content.encode("utf-8")), filename=f"lurkers_{days}d.txt")
+    await ctx.followup.send(f"{title}\n名單太長，改以檔案附上 (時間為 UTC)。", file=file, ephemeral=True)
+
+
+def _parse_guild_id(raw: str) -> int | None:
+    text = (raw or "").strip()
+    if text.isdigit():
+        return int(text)
+    match = re.search(r"(\d{15,22})", text)
+    return int(match.group(1)) if match else None
+
+
+def _format_iso_dt(iso_str: str | None, style: str = "R") -> str:
+    if not iso_str:
+        return "未知"
+    try:
+        dt = datetime.datetime.fromisoformat(iso_str)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.timezone.utc)
+        return discord.utils.format_dt(dt, style)
+    except ValueError:
+        return iso_str
+
+
+async def _probe_guild_autocomplete(ctx: discord.AutocompleteContext):
+    query = (ctx.value or "").strip().lower()
+    current_guild_id = getattr(ctx.interaction, "guild_id", None)
+    try:
+        guilds = await asyncio.to_thread(probe_db.list_guilds, current_guild_id)
+    except Exception:
+        return []
+
+    choices = []
+    for g in guilds:
+        gid_str = str(g["guild_id"])
+        gname = g["guild_name"] or gid_str
+        if query and query not in gname.lower() and query not in gid_str:
+            continue
+        status_tag = f"🟢 {g['human_count']}人" if g.get("bot_present") else f"⚠️快照 {g['human_count']}人"
+        label = f"{gname} ({gid_str}) [{status_tag}]"
+        choices.append(discord.OptionChoice(name=label[:100], value=gid_str))
+        if len(choices) >= 25:
+            break
+    return choices
+
+
+def _build_mutual_csv(rows: list[dict]) -> io.BytesIO:
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "user_id",
+            "username",
+            "guild_a_display_name",
+            "guild_b_display_name",
+            "guild_a_joined_at_utc",
+            "guild_b_joined_at_utc",
+            "account_created_at_utc",
+            "in_target_guild",
+            "target_left_at_utc",
+            "is_bot",
+        ]
+    )
+    for r in rows:
+        writer.writerow(
+            [
+                r["user_id"],
+                r["a_username"] or r["b_username"] or "",
+                r["a_display_name"] or "",
+                r["b_display_name"] or "",
+                r["a_joined_at"] or "",
+                r["b_joined_at"] or "",
+                r["created_at"] or "",
+                "yes" if r["b_in_guild"] else "no",
+                r["b_left_at"] or "",
+                "yes" if r["is_bot"] else "no",
+            ]
+        )
+    # 加上 UTF-8 BOM，方便直接用 Excel 開啟不亂碼
+    return io.BytesIO(buf.getvalue().encode("utf-8-sig"))
+
+
+@bot.slash_command(
+    name="mutual_members",
+    description="查詢本伺服器與目標伺服器（由探針 Bot 同步）的重疊成員名單",
+)
+@commands.has_role(webpanel_config.ADMIN_ROLE_NAME)
+async def mutual_members(
+    ctx,
+    target_guild: str = discord.Option(
+        str,
+        description="選擇目標伺服器（或直接貼上目標伺服器 ID）",
+        autocomplete=_probe_guild_autocomplete,
+    ),
+    include_bots: bool = discord.Option(
+        bool,
+        description="是否包含 Bot 帳號（預設不含）",
+        default=False,
+        required=False,
+    ),
+    include_left: bool = discord.Option(
+        bool,
+        description="是否包含曾待過目標伺服器但已離開的成員（預設不含）",
+        default=False,
+        required=False,
+    ),
+    export_csv: bool = discord.Option(
+        bool,
+        description="同時匯出 CSV 名單檔案（方便留存或批次處理）",
+        default=False,
+        required=False,
+    ),
+):
+    if ctx.guild is None:
+        await ctx.respond("這個指令只能在伺服器內使用。", ephemeral=True)
+        return
+
+    target_guild_id = _parse_guild_id(target_guild)
+    if target_guild_id is None:
+        await ctx.respond(
+            "❌ 無法解析目標伺服器 ID，請從自動補全清單選擇或直接輸入純數字伺服器 ID。",
+            ephemeral=True,
+        )
+        return
+
+    if target_guild_id == ctx.guild.id:
+        await ctx.respond("❌ 目標伺服器不能與本伺服器相同。", ephemeral=True)
+        return
+
+    await ctx.defer(ephemeral=True)
+
+    # 先將本伺服器（群組 A）最新成員寫入共用資料庫，再以 SQL INNER JOIN 比對
+    a_stats = await _sync_single_admin_guild(ctx.guild)
+    target_meta = await asyncio.to_thread(probe_db.get_guild, target_guild_id)
+
+    if target_meta is None:
+        available = await asyncio.to_thread(probe_db.list_guilds, ctx.guild.id)
+        if available:
+            hint_lines = [
+                f"- **{g['guild_name']}** (`{g['guild_id']}`)｜{g['human_count']} 人"
+                for g in available[:10]
+            ]
+            hint = "\n目前資料庫中已同步的目標伺服器：\n" + "\n".join(hint_lines)
+        else:
+            hint = (
+                "\n目前資料庫內還沒有任何其他伺服器的資料。\n"
+                "請確認 `.env` 已填入 `PROBE_DISCORD_TOKEN`、探針 Bot 已開啟 **Server Members Intent**，"
+                "且已被邀請進入目標伺服器（可用 `/probe_guilds` 確認狀態）。"
+            )
+        await ctx.followup.send(
+            f"❌ 資料庫中找不到目標伺服器 `{target_guild_id}` 的同步資料。{hint}",
+            ephemeral=True,
+        )
+        return
+
+    rows = await asyncio.to_thread(
+        probe_db.find_overlapping_members,
+        ctx.guild.id,
+        target_guild_id,
+        include_bots=include_bots,
+        include_left_target=include_left,
+    )
+
+    presence_text = (
+        "🟢 探針仍在目標伺服器內"
+        if target_meta.get("bot_present")
+        else "⚠️ 探針已不在目標伺服器內（以下為最後快照）"
+    )
+    target_synced_rel = _format_iso_dt(target_meta.get("last_synced_at"), "R")
+    target_synced_full = _format_iso_dt(target_meta.get("last_synced_at"), "f")
+    a_count = a_stats["total"] if include_bots else a_stats["humans"]
+    b_count = target_meta["member_count"] if include_bots else target_meta["human_count"]
+
+    header = (
+        f"**目標伺服器**：{target_meta['guild_name']} (`{target_guild_id}`)\n"
+        f"**探針狀態**：{presence_text}\n"
+        f"**目標最後同步**：{target_synced_rel}（{target_synced_full}）\n"
+        f"**比對規模**：本伺服器 {a_count} 人 ∩ 目標伺服器 {b_count} 人 → **重疊 {len(rows)} 人**"
+    )
+
+    if not rows:
+        embed = discord.Embed(
+            title="🔍 跨群重疊成員查詢結果",
+            description=header + "\n\n✅ 本伺服器目前沒有與目標伺服器重疊的成員。",
+            color=discord.Color.green(),
+        )
+        await ctx.followup.send(embed=embed, ephemeral=True)
+        return
+
+    lines = []
+    for idx, r in enumerate(rows, 1):
+        uid = r["user_id"]
+        a_name = r["a_display_name"] or r["a_username"] or str(uid)
+        b_name = r["b_display_name"] or r["b_username"] or ""
+        alias_note = f"（目標群暱稱：{b_name}）" if b_name and b_name != a_name else ""
+        left_tag = " `[已離開目標群]`" if not r["b_in_guild"] else ""
+        bot_tag = " `[BOT]`" if r["is_bot"] else ""
+        joined_rel = _format_iso_dt(r["a_joined_at"], "d")
+        lines.append(
+            f"{idx}. <@{uid}> `{r['a_username']}` (`{uid}`){alias_note}{left_tag}{bot_tag}｜本群加入：{joined_rel}"
+        )
+
+    csv_filename = f"mutual_{ctx.guild.id}_{target_guild_id}.csv"
+    body = "\n".join(lines)
+    full_desc = f"{header}\n\n{body}"
+
+    if len(full_desc) <= 3900:
+        embed = discord.Embed(
+            title=f"🚨 跨群重疊成員名單（共 {len(rows)} 人）",
+            description=full_desc,
+            color=discord.Color.red(),
+        )
+        embed.set_footer(text="資料來源：共用 SQLite INNER JOIN｜如需匯出 CSV 請將 export_csv 設為 True")
+        if export_csv:
+            csv_file = discord.File(_build_mutual_csv(rows), filename=csv_filename)
+            await ctx.followup.send(embed=embed, file=csv_file, ephemeral=True)
+        else:
+            await ctx.followup.send(embed=embed, ephemeral=True)
+        return
+
+    # 名單太長時，在 Embed 顯示前幾筆預覽並自動附上完整 CSV 檔
+    preview_lines = []
+    budget = 3500 - len(header)
+    used = 0
+    for ln in lines:
+        if used + len(ln) + 1 > budget:
+            break
+        preview_lines.append(ln)
+        used += len(ln) + 1
+
+    omitted = len(rows) - len(preview_lines)
+    preview_text = (
+        f"{header}\n\n"
+        + "\n".join(preview_lines)
+        + f"\n\n…其餘 **{omitted}** 人已完整匯出至附件 CSV。"
+    )
+    embed = discord.Embed(
+        title=f"🚨 跨群重疊成員名單（共 {len(rows)} 人）",
+        description=preview_text,
+        color=discord.Color.red(),
+    )
+    embed.set_footer(text="名單過長，已自動附上完整 CSV 檔案（UTF-8 BOM，可用 Excel 直接開啟）")
+    csv_file = discord.File(_build_mutual_csv(rows), filename=csv_filename)
+    await ctx.followup.send(embed=embed, file=csv_file, ephemeral=True)
+
+
+@bot.slash_command(
+    name="probe_guilds",
+    description="查看探針 Bot 狀態與所有已同步至共用資料庫的伺服器清單",
+)
+@commands.has_role(webpanel_config.ADMIN_ROLE_NAME)
+async def probe_guilds(ctx):
+    await ctx.defer(ephemeral=True)
+
+    probe_user = await asyncio.to_thread(probe_db.get_meta, "probe_bot_user")
+    probe_hb = await asyncio.to_thread(probe_db.get_meta, "probe_last_heartbeat")
+    guilds = await asyncio.to_thread(probe_db.list_guilds)
+
+    if probe_user:
+        hb_str = _format_iso_dt(probe_hb["updated_at"], "R") if probe_hb else "尚無同步紀錄"
+        probe_status = f"🟢 已連線過：`{probe_user['value']}`｜最後同步：{hb_str}"
+    else:
+        probe_status = (
+            "⚪ 尚未收到探針 Bot 回報\n"
+            "請確認 `.env` 已設定 `PROBE_DISCORD_TOKEN` 並啟動 `probebot` 容器。"
+        )
+
+    if not guilds:
+        desc = f"**探針 Bot 狀態**\n{probe_status}\n\n目前資料庫尚無任何已同步的伺服器。"
+    else:
+        lines = []
+        for g in guilds:
+            is_current = ctx.guild is not None and g["guild_id"] == ctx.guild.id
+            cur_tag = "（本伺服器）" if is_current else ""
+            present_icon = "🟢" if g.get("bot_present") else "⚠️ 已離開(快照)"
+            synced_rel = _format_iso_dt(g.get("last_synced_at"), "R")
+            lines.append(
+                f"{present_icon} **{g['guild_name']}**{cur_tag}\n"
+                f"　ID: `{g['guild_id']}`｜人數: {g['human_count']} 人（含 Bot 共 {g['member_count']}）｜"
+                f"來源: `{g['source_bot']}`｜更新: {synced_rel}"
+            )
+        desc = f"**探針 Bot 狀態**\n{probe_status}\n\n**已同步伺服器（{len(guilds)}）**\n" + "\n".join(lines)
+
+    embed = discord.Embed(
+        title="🛰️ 探針 Bot 與共用資料庫狀態",
+        description=desc[:4000],
+        color=discord.Color.blurple(),
+    )
+    await ctx.followup.send(embed=embed, ephemeral=True)
+
+
+@bot.slash_command(
+    name="probe_sync",
+    description="立即重新同步本伺服器，並通知探針 Bot 立即刷新目標伺服器成員名單",
+)
+@commands.has_role(webpanel_config.ADMIN_ROLE_NAME)
+async def probe_sync(ctx):
+    if ctx.guild is None:
+        await ctx.respond("這個指令只能在伺服器內使用。", ephemeral=True)
+        return
+
+    await ctx.defer(ephemeral=True)
+    a_stats = await _sync_single_admin_guild(ctx.guild)
+    req_id = await asyncio.to_thread(probe_db.request_probe_sync, str(ctx.author))
+
+    probe_user = await asyncio.to_thread(probe_db.get_meta, "probe_bot_user")
+    if not probe_user:
+        await ctx.followup.send(
+            f"✅ 已重新同步本伺服器 **{ctx.guild.name}**（{a_stats['humans']} 位成員，含 Bot 共 {a_stats['total']}）。\n"
+            "⚠️ 尚未偵測到探針 Bot 上線，請確認 `.env` 已填入 `PROBE_DISCORD_TOKEN` 並重啟 `probebot` 容器。",
+            ephemeral=True,
+        )
+        return
+
+    # 探針 Bot 每 5 秒輪詢一次同步請求，最多等 15 秒回報結果
+    completed = False
+    for _ in range(10):
+        await asyncio.sleep(1.5)
+        done_meta = await asyncio.to_thread(probe_db.get_meta, "sync_completed_id")
+        if done_meta and done_meta.get("value") == req_id:
+            completed = True
+            break
+
+    if completed:
+        guilds = await asyncio.to_thread(probe_db.list_guilds, ctx.guild.id)
+        summary = "\n".join(
+            f"- **{g['guild_name']}** (`{g['guild_id']}`)：{g['human_count']} 人"
+            for g in guilds[:10]
+        ) or "（探針 Bot 目前尚未加入其他伺服器）"
+        await ctx.followup.send(
+            f"✅ 本伺服器（{a_stats['humans']} 人）與探針 Bot 皆已同步完成！\n"
+            f"目標伺服器清單：\n{summary}",
+            ephemeral=True,
+        )
+    else:
+        await ctx.followup.send(
+            f"✅ 已完成本伺服器同步（{a_stats['humans']} 人），並已向探針 Bot 送出立即同步請求。\n"
+            "若目標伺服器人數較多，探針 Bot 仍在背景掃描中，稍候幾秒可用 `/probe_guilds` 查看最新同步時間。",
+            ephemeral=True,
+        )
+
+
 is_punish_exempt = webpanel_punish.is_exempt
 
 
 async def handle_punish_quota(message):
-    """統計成員發言次數，超過上限就自動禁言。"""
+    """只統計被指令加入名單的成員，超過上限就自動禁言。"""
     settings = webpanel_db.get_punish_settings(message.guild.id)
     if not settings["enabled"]:
         return
 
     member = message.author
     if not isinstance(member, discord.Member) or is_punish_exempt(member):
+        return
+
+    # 沒有被 /punish_add 指定的人不受限制
+    settings = webpanel_db.get_effective_punish_settings(message.guild.id, member.id)
+    if settings is None:
         return
 
     limit = settings["message_limit"]
@@ -398,10 +1051,51 @@ async def handle_punish_quota(message):
         pass
 
 
+async def handle_fb_links(message):
+    """把 FB share 連結換成乾淨、可預覽的貼文 / Reel 連結。"""
+    mapping = await FbLink.clean_links(message.content)
+    if not mapping:
+        return
+
+    new_content = message.content
+    for original, cleaned in mapping.items():
+        new_content = new_content.replace(original, cleaned)
+
+    # 有附件時不刪原訊息，只回覆乾淨連結
+    if not message.attachments:
+        try:
+            await message.delete()
+        except discord.HTTPException as err:
+            print(f"FB 連結原訊息刪除失敗，改用回覆: {err}")
+        else:
+            await message.channel.send(
+                f"**{message.author.display_name}**：{new_content}",
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+            return
+
+    await message.reply(
+        "\n".join(mapping.values()),
+        mention_author=False,
+        allowed_mentions=discord.AllowedMentions.none(),
+    )
+    try:
+        await message.edit(suppress=True)
+    except discord.HTTPException:
+        pass
+
+
 @bot.event
 async def on_message(message):
     if message.author.bot:
         return
+
+    if (
+        message.guild is not None
+        and message.author.id not in pending_timeouts
+        and FbLink.URL_RE.search(message.content or "")
+    ):
+        asyncio.create_task(handle_fb_links(message))
 
     if message.guild is not None:
         try:
@@ -533,6 +1227,300 @@ async def on_message(message):
                 await message.reply(response_text)
             # 遊戲結束，移除狀態
             active_games.pop(message.channel.id, None)
+
+    # 檢查猜病遊戲問診或打字開檢查
+    if message.channel.id in active_disease_games:
+        await handle_disease_message(message)
+    elif message.channel.id in active_forensic_games:
+        await handle_forensic_message(message)
+
+
+async def handle_disease_message(message: discord.Message):
+    """處理猜病進行中的頻道訊息：需 @機器人（或回覆機器人訊息）才觸發問診、開檢查、手術或直接猜病名。"""
+    game = active_disease_games.get(message.channel.id)
+    if game is None or game.status != "playing":
+        return
+
+    if bot.user is None or bot.user not in message.mentions:
+        return
+
+    content = re.sub(rf"<@!?{bot.user.id}>", "", message.content or "").strip()
+    if not content or content.startswith("/"):
+        return
+
+    if game.is_expired:
+        active_disease_games.pop(message.channel.id, None)
+        game.status = "gave_up"
+        await message.channel.send(
+            f"⏰ 超過 {caibing_engine.IDLE_TIMEOUT_MINUTES} 分鐘無互動，本場猜病自動結束。",
+            embed=caibing_ui.build_result_embed(game),
+        )
+        await caibing_ui.refresh_chart_message(message.channel, game)
+        return
+
+    if len(content) > 200:
+        await message.reply("一次問診最多 200 字喔，精簡一點再問病人吧！", mention_author=False, delete_after=10)
+        return
+
+    async with game.lock:
+        if game.status != "playing":
+            return
+
+        # 1. 先偵測是不是純開檢查的關鍵字（如「血液常規、胸部X光」、「CBC」、「肝臟病理切片」）
+        detected_exams = caibing_exams.detect_typed_exams(content)
+        if detected_exams:
+            async with message.channel.typing():
+                try:
+                    results = await caibing_engine.order_exams(game, detected_exams)
+                except caibing_llm.LLMError as err:
+                    await message.reply(f"❌ 開檢查失敗：{err}", mention_author=False)
+                    return
+
+            game.record_participant(
+                message.author.id,
+                message.author.display_name,
+                message.author.mention,
+                exams_count=len(results),
+            )
+            embeds, files = caibing_ui.build_exam_report_payload(
+                game, results, message.author.display_name
+            )
+            await message.reply(
+                embeds=embeds,
+                files=files,
+                mention_author=False,
+            )
+            await caibing_ui.refresh_chart_message(message.channel, game)
+            return
+
+        missing_site_hint = caibing_exams.detect_missing_site_prompt(content)
+        if missing_site_hint:
+            await message.reply(missing_site_hint, mention_author=False, delete_after=25)
+            return
+
+        # 1.5 直接打字命中正確診斷即可直接通關（免按「下診斷」按鈕；猜錯不扣診斷次數）
+        matched_diag = await caibing_engine.try_direct_correct_diagnosis(game, content)
+        if matched_diag:
+            active_disease_games.pop(message.channel.id, None)
+            settled = caibing_ui.settle_game_records(
+                game,
+                primary_user_id=message.author.id,
+                primary_name=message.author.display_name,
+                primary_mention=message.author.mention,
+            )
+            result_embed = caibing_ui.build_result_embed(
+                game,
+                actor_mention=message.author.mention,
+                points=int(settled["points"]),
+                bonuses=list(settled["bonuses"]),
+                rank=settled["rank"],  # type: ignore[arg-type]
+                total_score=settled["total_score"],  # type: ignore[arg-type]
+                assist_mentions=list(settled["assist_mentions"]),
+            )
+            await message.reply(embed=result_embed, mention_author=False)
+            await caibing_ui.refresh_chart_message(message.channel, game)
+            return
+
+        # 2. 一般問診（含自然語言手術／處置與後果判定，問診次數無上限）
+        async with message.channel.typing():
+            try:
+                turn = await caibing_engine.ask_patient(game, content, message.author.display_name)
+            except caibing_llm.LLMError as err:
+                await message.reply(f"❌ {err}", mention_author=False)
+                return
+
+        game.record_participant(
+            message.author.id,
+            message.author.display_name,
+            message.author.mention,
+            questions=1,
+            interventions=1 if turn.action_taken else 0,
+        )
+        reply_embed = caibing_ui.build_patient_reply_embed(
+            game, message.author.display_name, content, turn
+        )
+        if turn.died:
+            active_disease_games.pop(message.channel.id, None)
+            caibing_ui.settle_game_records(
+                game,
+                primary_user_id=message.author.id,
+                primary_name=message.author.display_name,
+                primary_mention=message.author.mention,
+            )
+            death_embed = caibing_ui.build_result_embed(
+                game, actor_mention=message.author.mention
+            )
+            transfer_view = caibing_ui.build_death_transfer_view(
+                game,
+                message.guild.id if message.guild else 0,
+                message.author.id,
+                message.author.display_name,
+            )
+            if transfer_view is not None:
+                await message.reply(
+                    embeds=[reply_embed, death_embed],
+                    view=transfer_view,
+                    mention_author=False,
+                )
+            else:
+                await message.reply(embeds=[reply_embed, death_embed], mention_author=False)
+        else:
+            await message.reply(embed=reply_embed, mention_author=False)
+        await caibing_ui.refresh_chart_message(message.channel, game)
+
+
+async def _start_malpractice_autopsy_from_button(
+    interaction: discord.Interaction, morgue_id: int, game_mode: str
+) -> None:
+    """從猜病死亡卡片按鈕一鍵將該具遺體推進法醫解剖室。"""
+    channel = interaction.channel
+    if channel is None:
+        await interaction.response.send_message("無法在此頻道啟動法醫室。", ephemeral=True)
+        return
+    if (
+        channel.id in active_forensic_games
+        or channel.id in active_disease_games
+        or channel.id in active_games
+    ):
+        await interaction.response.send_message(
+            "這個頻道已經有一場遊戲正在進行中！請先結束目前這局再移送法醫室。",
+            ephemeral=True,
+        )
+        return
+
+    rec = forensic_db.get_morgue_corpse(morgue_id)
+    if rec is None:
+        await interaction.response.send_message("找不到這具醫療事故遺體紀錄。", ephemeral=True)
+        return
+
+    await interaction.response.defer()
+    fcase = await forensic_cases.build_malpractice_case_from_record(rec)
+    fgame = forensic_engine.ForensicGame(
+        channel_id=channel.id,
+        starter_id=interaction.user.id,
+        starter_name=interaction.user.display_name,
+        case=fcase,
+        game_mode=game_mode,
+    )
+    fgame.record_participant(
+        interaction.user.id, interaction.user.display_name, interaction.user.mention
+    )
+    view = forensic_ui.ForensicControlView(fgame, active_forensic_games)
+    fgame.panel_view = view
+    active_forensic_games[channel.id] = fgame
+
+    mode_str = "🐢 法醫海龜湯" if game_mode == "soup" else "🔪 硬核法醫驗屍"
+    sent = await interaction.followup.send(
+        content=f"⚰️ **跨科移送通知**：猜病門診醫療事故遺體（編號 `#{morgue_id}`）已推進法醫室！開始【{mode_str}】！",
+        embed=forensic_ui.build_case_embed(fgame),
+        view=view,
+    )
+    fgame.panel_message_id = sent.id
+
+
+def _on_caibing_patient_died(
+    game: caibing_engine.DiseaseGame, guild_id: int, doctor_id: int, doctor_name: str
+) -> discord.ui.View | None:
+    """當猜病病患死亡時自動建檔入太平間，並回傳『送往法醫室』按鈕列。"""
+    forensic_db.init_db()
+    case = game.case
+    witnesses = [p.display_name for p in game.participants.values()]
+    morgue_id = forensic_db.enqueue_malpractice_corpse(
+        guild_id=guild_id,
+        channel_id=game.channel_id,
+        patient_name=case.name,
+        sex=case.sex,
+        age=case.age,
+        original_diagnosis=case.diagnosis,
+        case_card=case.case_card,
+        vitals=case.vitals,
+        exams=case.exams,
+        interventions=game.interventions,
+        death_reason=game.death_reason or "醫療處置不當併發致命事故",
+        death_report=game.death_report or "病患於處置後不治身亡。",
+        doctor_name=doctor_name,
+        doctor_id=doctor_id,
+        witnesses=witnesses,
+    )
+    return forensic_ui.MorgueTransferView(morgue_id, _start_malpractice_autopsy_from_button)
+
+
+caibing_ui.register_death_view_factory(_on_caibing_patient_died)
+
+
+async def handle_forensic_message(message: discord.Message):
+    """處理法醫驗屍／法醫海龜湯頻道訊息：需 @機器人 才觸發提問或打字開鑑識項目。"""
+    game = active_forensic_games.get(message.channel.id)
+    if game is None or game.status != "playing":
+        return
+
+    if bot.user is None or bot.user not in message.mentions:
+        return
+
+    content = re.sub(rf"<@!?{bot.user.id}>", "", message.content or "").strip()
+    if not content or content.startswith("/"):
+        return
+
+    if game.is_expired:
+        active_forensic_games.pop(message.channel.id, None)
+        game.status = "gave_up"
+        await message.channel.send(
+            f"⏰ 超過 {forensic_engine.IDLE_TIMEOUT_MINUTES} 分鐘無互動，本場法醫專案自動結案。",
+            embed=forensic_ui.build_result_embed(game),
+        )
+        await forensic_ui.refresh_case_message(message.channel, game)
+        return
+
+    if len(content) > 250:
+        await message.reply("一次提問最多 250 字喔，精簡一點再問吧！", mention_author=False, delete_after=10)
+        return
+
+    async with game.lock:
+        if game.status != "playing":
+            return
+
+        # 1. 偵測是不是直接打字開立鑑識／解剖項目（例如「屍斑、開顱、血液毒物」）
+        detected_exams = forensic_exams.detect_typed_exams(content)
+        if detected_exams:
+            async with message.channel.typing():
+                try:
+                    results = await forensic_engine.order_exams(game, detected_exams)
+                except caibing_llm.LLMError as err:
+                    await message.reply(f"❌ 執行鑑識失敗：{err}", mention_author=False)
+                    return
+
+            game.record_participant(
+                message.author.id,
+                message.author.display_name,
+                message.author.mention,
+                exams_count=len(results),
+            )
+            embed = forensic_ui.build_exam_report_embed(game, results, message.author.display_name)
+            await message.reply(embed=embed, mention_author=False)
+            await forensic_ui.refresh_case_message(message.channel, game)
+            return
+
+        # 2. 專案詢問（法醫驗屍模式問法醫助理／刑警；海龜湯模式問是非主持人）
+        async with message.channel.typing():
+            try:
+                turn = await forensic_engine.ask_question(
+                    game, content, message.author.display_name
+                )
+            except caibing_llm.LLMError as err:
+                await message.reply(f"❌ {err}", mention_author=False)
+                return
+
+        game.record_participant(
+            message.author.id,
+            message.author.display_name,
+            message.author.mention,
+            questions=1,
+        )
+        reply_embed = forensic_ui.build_turn_reply_embed(
+            game, message.author.display_name, content, turn
+        )
+        await message.reply(embed=reply_embed, mention_author=False)
+        await forensic_ui.refresh_case_message(message.channel, game)
 
 @bot.slash_command(name="mc_status", description="查看 Minecraft 伺服器目前狀態")
 async def mc_status(ctx):
@@ -716,8 +1704,15 @@ async def guess_student(
     )
 ):
     # 檢查該頻道是否已有進行中的遊戲
-    if ctx.channel.id in active_games:
-        await ctx.respond("這個頻道已經有一場猜謎遊戲正在進行中！請先猜出答案或等待遊戲結束。", ephemeral=True)
+    if (
+        ctx.channel.id in active_games
+        or ctx.channel.id in active_disease_games
+        or ctx.channel.id in active_forensic_games
+    ):
+        await ctx.respond(
+            "這個頻道已經有一場猜謎、猜病或法醫遊戲正在進行中！請先完成或取消後再開始。",
+            ephemeral=True,
+        )
         return
 
     # 延遲回應，避免處理圖片超時 (Unknown interaction)
@@ -807,6 +1802,566 @@ async def guess_student(
     except Exception as e:
         print(f"猜謎指令發生錯誤: {e}")
         await ctx.followup.send("發生錯誤，請稍後再試。", ephemeral=True)
+
+@bot.slash_command(name="guess_disease", description="開始「猜病」：扮演醫師問診、開檢查，推理病人得了什麼病！")
+async def guess_disease(
+    ctx,
+    mode: str = discord.Option(
+        str,
+        description="病例來源模式",
+        choices=["混合隨機", "內建病歷庫", "AI 新病例"],
+        default="混合隨機",
+    ),
+    department: str = discord.Option(
+        str,
+        description="指定科別",
+        choices=caibing_cases.DEPARTMENTS,
+        default="全部科別",
+    ),
+    difficulty: str = discord.Option(
+        str,
+        description="選擇難度",
+        choices=caibing_cases.DIFFICULTIES,
+        default="隨機",
+    ),
+    case_no: str = discord.Option(
+        str,
+        description="指定固定病歷號（例如 1 或 0000001），留空則隨機派發",
+        default="",
+        required=False,
+    ),
+):
+    if (
+        ctx.channel.id in active_disease_games
+        or ctx.channel.id in active_forensic_games
+        or ctx.channel.id in active_games
+    ):
+        await ctx.respond(
+            "這個頻道已經有一場遊戲正在進行中！請先完成目前這局，或使用 `/cancel_disease` / `/cancel_forensic` / `/cancel_guess` 結束。",
+            ephemeral=True,
+        )
+        return
+
+    await ctx.defer()
+
+    chosen_case = None
+    notice = ""
+
+    if case_no and case_no.strip():
+        chosen_case = caibing_cases.get_case_by_no(case_no.strip())
+        if chosen_case is None:
+            await ctx.followup.send(
+                f"❌ 找不到病歷號 `{case_no.strip()}`！請用 `/disease_cases` 查看候診區可用的病歷號（1 ~ {len(caibing_cases.BUILTIN_CASES)}）。",
+                ephemeral=True,
+            )
+            return
+    else:
+        use_ai = False
+        if mode == "AI 新病例":
+            use_ai = True
+        elif mode == "混合隨機" and caibing_llm.is_configured():
+            # 若該玩家已解完大半內建病例，提高 AI 生成比例；否則 50/50
+            solved_nos = caibing_db.get_solved_case_nos(ctx.author.id)
+            ai_prob = 0.7 if len(solved_nos) >= len(caibing_cases.BUILTIN_CASES) // 2 else 0.45
+            import random as _rand
+            use_ai = _rand.random() < ai_prob
+
+        if use_ai:
+            try:
+                chosen_case = await caibing_cases.generate_ai_case(
+                    department=department,
+                    difficulty=difficulty,
+                )
+            except caibing_llm.LLMError as err:
+                if mode == "AI 新病例":
+                    await ctx.followup.send(f"❌ 無法生成 AI 新病例：{err}", ephemeral=True)
+                    return
+                # 混合模式下 AI 生成失敗自動退回內建病例庫
+                notice = f"⚠️ AI 病例生成暫時忙碌（{err}），已改由內建病歷庫安排病人。\n"
+
+        if chosen_case is None:
+            solved_nos = caibing_db.get_solved_case_nos(ctx.author.id)
+            chosen_case = caibing_cases.pick_builtin_case(
+                department=department,
+                difficulty=difficulty,
+                exclude_nos=solved_nos,
+            )
+
+    if not caibing_llm.is_configured():
+        notice += (
+            "⚠️ 尚未設定 `GEMINI_API_KEY`（免費 Gemma 4），目前僅可使用「🩺 開檢查」、「📞 打給劉主任」與精準「📝 下診斷」；設定後即可自由打字問診與 AI 語意判定！\n"
+        )
+
+    game = caibing_engine.DiseaseGame(
+        channel_id=ctx.channel.id,
+        starter_id=ctx.author.id,
+        starter_name=ctx.author.display_name,
+        case=chosen_case,
+    )
+    game.record_participant(ctx.author.id, ctx.author.display_name, ctx.author.mention)
+    view = caibing_ui.ClinicControlView(game, active_disease_games)
+    game.panel_view = view
+    active_disease_games[ctx.channel.id] = game
+
+    intro_text = (
+        f"{notice}🚑 救護車送來一位急診病人，**{chosen_case.ems_with}**陪在旁邊！"
+        if chosen_case.is_ems
+        else f"{notice}🩺 病人進診間了，開始問診吧！"
+    )
+    sent = await ctx.followup.send(
+        content=intro_text,
+        embed=caibing_ui.build_chart_embed(game),
+        view=view,
+    )
+    game.panel_message_id = sent.id
+
+
+@bot.slash_command(name="cancel_disease", description="結束當前頻道的猜病遊戲並公布答案")
+async def cancel_disease(ctx):
+    game = active_disease_games.pop(ctx.channel.id, None)
+    if game is None:
+        await ctx.respond("這個頻道目前沒有進行中的猜病遊戲。", ephemeral=True)
+        return
+
+    game.status = "gave_up"
+    await ctx.respond(
+        content="🚫 已結束本場猜病。",
+        embed=caibing_ui.build_result_embed(game),
+    )
+    await caibing_ui.refresh_chart_message(ctx.channel, game)
+
+
+@bot.slash_command(name="disease_cases", description="查看猜病候診區（內建固定病歷與個人通關進度）")
+async def disease_cases(
+    ctx,
+    department: str = discord.Option(
+        str,
+        description="篩選科別",
+        choices=caibing_cases.DEPARTMENTS,
+        default="全部科別",
+    ),
+):
+    done_map = caibing_db.get_user_done_cases(ctx.author.id)
+    pool = caibing_cases.BUILTIN_CASES
+    if department != "全部科別":
+        pool = [c for c in pool if c.department == department]
+
+    solved_total = sum(1 for c in caibing_cases.BUILTIN_CASES if done_map.get(c.case_no, {}).get("won"))
+    lines = []
+    for c in pool:
+        rec = done_map.get(c.case_no)
+        ems_tag = " 🚑" if c.is_ems else ""
+        if rec and rec.get("won"):
+            status = f"✅ 已確診（{c.diagnosis}）"
+        elif rec:
+            status = "🔄 曾看診未確診"
+        else:
+            status = "⬜ 候診中"
+        lines.append(
+            f"`#{int(c.case_no):02d}` **{c.name}**（{c.sex}，{c.age}歲）{ems_tag}｜{c.department}｜{c.difficulty}｜{status}"
+        )
+
+    chunks: list[str] = []
+    cur: list[str] = []
+    cur_len = 0
+    for ln in lines:
+        if cur and cur_len + len(ln) + 1 > 3800:
+            chunks.append("\n".join(cur))
+            cur = [ln]
+            cur_len = len(ln)
+        else:
+            cur.append(ln)
+            cur_len += len(ln) + 1
+    if cur:
+        chunks.append("\n".join(cur))
+
+    embeds: list[discord.Embed] = []
+    total_diseases = len(caibing_cases.BUILTIN_CASES) + len(caibing_cases.DISEASE_POOL)
+    footer_text = (
+        f"內建固定病歷：{solved_total} / {len(caibing_cases.BUILTIN_CASES)}｜"
+        f"AI 全科別題庫：{len(caibing_cases.DISEASE_POOL)} 種（總計 {total_diseases} 種病）｜"
+        "用 /guess_disease case_no:號碼 指定看診"
+    )
+    if not chunks:
+        embed = discord.Embed(
+            title=f"🏥 猜病候診區（{department}）",
+            description="此科別目前沒有內建病歷，可直接使用 `/guess_disease mode:AI 新病例` 生成！",
+            color=discord.Color.teal(),
+        )
+        embed.set_footer(text=footer_text)
+        embeds.append(embed)
+    else:
+        for idx, chunk in enumerate(chunks, 1):
+            page_tag = f"（第 {idx}/{len(chunks)} 頁）" if len(chunks) > 1 else ""
+            em = discord.Embed(
+                title=f"🏥 猜病候診區（{department}）{page_tag}",
+                description=chunk,
+                color=discord.Color.teal(),
+            )
+            if idx == len(chunks):
+                em.set_footer(text=footer_text)
+            embeds.append(em)
+    await ctx.respond(embeds=embeds, ephemeral=True)
+
+
+@bot.slash_command(name="disease_rank", description="查看猜病醫師排行榜與個人戰績")
+async def disease_rank(ctx):
+    rows = caibing_db.get_leaderboard(10)
+    if not rows:
+        await ctx.respond("目前還沒有醫師上榜喔！快用 `/guess_disease` 開始看診吧！")
+        return
+
+    embed = discord.Embed(title="🩺 猜病名醫排行榜", color=discord.Color.gold())
+    lines = []
+    for i, row in enumerate(rows, 1):
+        medal = "🥇" if i == 1 else "🥈" if i == 2 else "🥉" if i == 3 else f"{i}."
+        played = int(row["played"])
+        solved = int(row["solved"])
+        assists = int(row.get("assists") or 0)
+        kills = int(row.get("kills") or 0)
+        rate = f"{(solved / played * 100):.0f}%" if played > 0 else "0%"
+        extra = []
+        if assists:
+            extra.append(f"助攻 {assists}")
+        if kills:
+            extra.append(f"💀 事故 {kills}")
+        extra_str = f"｜{'・'.join(extra)}" if extra else ""
+        lines.append(
+            f"{medal} **{row['username']}** — **{row['score']}** 分（確診 {solved}/{played}，勝率 {rate}{extra_str}）"
+        )
+    embed.description = "\n".join(lines)
+
+    me = caibing_db.get_user_stats(ctx.author.id)
+    if me:
+        me_assists = int(me.get("assists") or 0)
+        me_kills = int(me.get("kills") or 0)
+        embed.set_footer(
+            text=(
+                f"你的排名：#{me['rank']}｜總分 {me['score']} 分｜"
+                f"確診 {me['solved']}/{me['played']} 局｜助攻 {me_assists}｜💀 事故 {me_kills}"
+            )
+        )
+    else:
+        embed.set_footer(text="你還沒有看診紀錄，快用 /guess_disease 試試手氣！")
+    await ctx.respond(embed=embed)
+
+
+@bot.slash_command(name="disease_help", description="查看猜病玩法規則與本院可開立檢查清單")
+async def disease_help(ctx):
+    await ctx.respond(embed=caibing_ui.build_help_embed(), ephemeral=True)
+
+
+@bot.slash_command(name="disease_credits", description="查看猜病醫學影像來源與授權清單")
+async def disease_credits(ctx):
+    await ctx.respond(embed=caibing_ui.build_credits_embed(), ephemeral=True)
+
+
+@bot.slash_command(name="forensic", description="開始「法醫驗屍」或「法醫海龜湯」：解剖鑑識、是非推理，找出遺體真正死因！")
+async def forensic_start(
+    ctx,
+    game_mode: str = discord.Option(
+        str,
+        description="遊玩模式",
+        choices=["🔪 硬核法醫驗屍", "🐢 法醫海龜湯"],
+        default="🔪 硬核法醫驗屍",
+    ),
+    source: str = discord.Option(
+        str,
+        description="案件來源",
+        choices=["混合隨機", "內建奇案庫", "AI 新案件", "🏥 醫療事故移送（猜病遺體）"],
+        default="混合隨機",
+    ),
+    category: str = discord.Option(
+        str,
+        description="案件類型",
+        choices=forensic_cases.CATEGORIES,
+        default="全部類型",
+    ),
+    difficulty: str = discord.Option(
+        str,
+        description="選擇難度",
+        choices=forensic_cases.DIFFICULTIES,
+        default="隨機",
+    ),
+    case_no: str = discord.Option(
+        str,
+        description="指定案號（內建 F001~F020 或太平間編號如 M1），留空則依來源派發",
+        default="",
+        required=False,
+    ),
+):
+    if (
+        ctx.channel.id in active_forensic_games
+        or ctx.channel.id in active_disease_games
+        or ctx.channel.id in active_games
+    ):
+        await ctx.respond(
+            "這個頻道已經有一場遊戲正在進行中！請先完成目前這局，或使用 `/cancel_forensic` / `/cancel_disease` / `/cancel_guess` 結束。",
+            ephemeral=True,
+        )
+        return
+
+    await ctx.defer()
+
+    internal_mode = "soup" if "海龜湯" in game_mode else "autopsy"
+    chosen_case = None
+    notice = ""
+
+    raw_no = (case_no or "").strip().upper()
+    if raw_no:
+        if raw_no.startswith("M") or raw_no.startswith("MED"):
+            digits = "".join(ch for ch in raw_no if ch.isdigit())
+            rec = forensic_db.get_morgue_corpse(int(digits)) if digits else None
+            if rec is None:
+                await ctx.followup.send(
+                    f"❌ 找不到醫療事故遺體編號 `{raw_no}`！請用 `/forensic_cases` 查看太平間清單。",
+                    ephemeral=True,
+                )
+                return
+            chosen_case = await forensic_cases.build_malpractice_case_from_record(rec)
+        else:
+            chosen_case = forensic_cases.get_case_by_no(raw_no)
+            if chosen_case is None:
+                await ctx.followup.send(
+                    f"❌ 找不到法醫案號 `{raw_no}`！請用 `/forensic_cases` 查看可用案號（F001 ~ F{len(forensic_cases.BUILTIN_CASES):03d}）。",
+                    ephemeral=True,
+                )
+                return
+    elif "醫療事故" in source:
+        rec = forensic_db.get_latest_morgue_corpse(
+            ctx.guild.id if ctx.guild else None, unautopsied_first=True
+        )
+        if rec is None:
+            await ctx.followup.send(
+                "🏥 太平間目前空空如也！還沒有在 `/guess_disease` 猜病裡被醫師醫死的病人喔～（先去門診亂開個刀再來吧 😂）",
+                ephemeral=True,
+            )
+            return
+        chosen_case = await forensic_cases.build_malpractice_case_from_record(rec)
+    else:
+        use_ai = False
+        if source == "AI 新案件":
+            use_ai = True
+        elif source == "混合隨機" and caibing_llm.is_configured():
+            solved_nos = forensic_db.get_solved_case_nos(ctx.author.id)
+            ai_prob = 0.7 if len(solved_nos) >= len(forensic_cases.BUILTIN_CASES) // 2 else 0.45
+            import random as _rand
+            use_ai = _rand.random() < ai_prob
+
+        if use_ai:
+            try:
+                chosen_case = await forensic_cases.generate_ai_case(
+                    category=category, difficulty=difficulty
+                )
+            except caibing_llm.LLMError as err:
+                if source == "AI 新案件":
+                    await ctx.followup.send(f"❌ 無法生成 AI 法醫案件：{err}", ephemeral=True)
+                    return
+                notice = f"⚠️ AI 案件生成暫時忙碌（{err}），已改由內建奇案庫派發。\n"
+
+        if chosen_case is None:
+            solved_nos = forensic_db.get_solved_case_nos(ctx.author.id)
+            chosen_case = forensic_cases.pick_builtin_case(
+                category=category, difficulty=difficulty, exclude_nos=solved_nos
+            )
+
+    game = forensic_engine.ForensicGame(
+        channel_id=ctx.channel.id,
+        starter_id=ctx.author.id,
+        starter_name=ctx.author.display_name,
+        case=chosen_case,
+        game_mode=internal_mode,
+    )
+    game.record_participant(ctx.author.id, ctx.author.display_name, ctx.author.mention)
+    view = forensic_ui.ForensicControlView(game, active_forensic_games)
+    game.panel_view = view
+    active_forensic_games[ctx.channel.id] = game
+
+    intro = (
+        f"{notice}🐢 法醫海龜湯開煮！直接 `@機器人` 問是非題，或點「🔬 執行鑑識／解剖」調閱證據！"
+        if internal_mode == "soup"
+        else f"{notice}🔪 遺體已送抵解剖台，開始硬核法醫鑑識！"
+    )
+    sent = await ctx.followup.send(
+        content=intro,
+        embed=forensic_ui.build_case_embed(game),
+        view=view,
+    )
+    game.panel_message_id = sent.id
+
+
+@bot.slash_command(name="cancel_forensic", description="結束當前頻道的法醫驗屍／法醫海龜湯並公布真相")
+async def cancel_forensic(ctx):
+    game = active_forensic_games.pop(ctx.channel.id, None)
+    if game is None:
+        await ctx.respond("這個頻道目前沒有進行中的法醫專案。", ephemeral=True)
+        return
+    game.status = "gave_up"
+    await ctx.respond(
+        content="🚫 已結束本場法醫專案並揭曉真相。",
+        embed=forensic_ui.build_result_embed(game),
+    )
+    await forensic_ui.refresh_case_message(ctx.channel, game)
+
+
+@bot.slash_command(name="forensic_cases", description="查看法醫精選奇案庫進度與太平間待驗醫療事故遺體")
+async def forensic_cases_cmd(
+    ctx,
+    category: str = discord.Option(
+        str,
+        description="篩選案件類型",
+        choices=forensic_cases.CATEGORIES,
+        default="全部類型",
+    ),
+):
+    done_map = forensic_db.get_user_done_cases(ctx.author.id)
+    pool = forensic_cases.BUILTIN_CASES
+    if category != "全部類型":
+        pool = [c for c in pool if c.category == category]
+
+    solved_total = sum(
+        1 for c in forensic_cases.BUILTIN_CASES if done_map.get(c.case_no, {}).get("won")
+    )
+    lines = []
+    for c in pool:
+        rec = done_map.get(c.case_no)
+        if rec and rec.get("won"):
+            st = f"✅ 已破案（{c.manner_of_death}・{c.cause_of_death[:18]}）"
+        elif rec:
+            st = "🔄 曾偵辦未破案"
+        else:
+            st = "⬜ 未驗屍"
+        lines.append(f"`{c.case_no}` 《**{c.title}**》｜{c.category}｜{c.difficulty}｜{st}")
+
+    embed = discord.Embed(
+        title=f"🔬 法醫精選奇案庫（{category}）",
+        description="\n".join(lines) if lines else "此類型尚無內建案件。",
+        color=discord.Color.dark_teal(),
+    )
+
+    morgue_list = forensic_db.list_morgue_corpses(ctx.guild.id if ctx.guild else None, limit=6)
+    if morgue_list:
+        m_lines = []
+        for m in morgue_list:
+            tag = "✅ 已驗屍" if m["autopsied"] else "🆕 待驗屍"
+            m_lines.append(
+                f"`M{m['morgue_id']}` **{m['patient_name']}**（{m['sex']}，{m['age']}歲）｜主責醫師：{m['doctor_name']}｜{tag}"
+            )
+        embed.add_field(
+            name="⚰️ 太平間：猜病醫療事故移送遺體（可用 case_no:M編號 指定驗屍）",
+            value="\n".join(m_lines),
+            inline=False,
+        )
+    else:
+        embed.add_field(
+            name="⚰️ 太平間：猜病醫療事故移送遺體",
+            value="目前無待驗遺體（當 `/guess_disease` 有病人被醫死時會自動建檔送來這裡！）",
+            inline=False,
+        )
+
+    total_pool = len(forensic_cases.BUILTIN_CASES) + len(forensic_cases.CASE_POOL)
+    embed.set_footer(
+        text=(
+            f"內建奇案進度：{solved_total} / {len(forensic_cases.BUILTIN_CASES)}｜"
+            f"AI 法醫題庫：{len(forensic_cases.CASE_POOL)} 題（總計 {total_pool} 題）｜"
+            "用 /forensic case_no:F001 或 M1 指定辦案"
+        )
+    )
+    await ctx.respond(embed=embed, ephemeral=True)
+
+
+@bot.slash_command(name="forensic_rank", description="查看法醫鑑識與海龜湯排行榜")
+async def forensic_rank(ctx):
+    rows = forensic_db.get_leaderboard(10)
+    if not rows:
+        await ctx.respond("目前還沒有法醫上榜喔！快用 `/forensic` 開始驗屍或開海龜湯吧！")
+        return
+
+    embed = discord.Embed(title="🔪 法醫鑑識排行榜", color=discord.Color.gold())
+    lines = []
+    for i, row in enumerate(rows, 1):
+        medal = "🥇" if i == 1 else "🥈" if i == 2 else "🥉" if i == 3 else f"{i}."
+        played = int(row["played"])
+        solved = int(row["solved"])
+        assists = int(row.get("assists") or 0)
+        soups = int(row.get("soup_solved") or 0)
+        mals = int(row.get("malpractice_solved") or 0)
+        rate = f"{(solved / played * 100):.0f}%" if played > 0 else "0%"
+        extra = []
+        if soups:
+            extra.append(f"🐢湯 {soups}")
+        if assists:
+            extra.append(f"助攻 {assists}")
+        if mals:
+            extra.append(f"🏥醫事 {mals}")
+        extra_str = f"｜{'・'.join(extra)}" if extra else ""
+        lines.append(
+            f"{medal} **{row['username']}** — **{row['score']}** 分（破案 {solved}/{played}，勝率 {rate}{extra_str}）"
+        )
+    embed.description = "\n".join(lines)
+
+    me = forensic_db.get_user_stats(ctx.author.id)
+    if me:
+        embed.set_footer(
+            text=(
+                f"你的排名：#{me['rank']}｜總分 {me['score']} 分｜"
+                f"破案 {me['solved']}/{me['played']}｜🐢湯 {me.get('soup_solved', 0)}｜助攻 {me.get('assists', 0)}"
+            )
+        )
+    else:
+        embed.set_footer(text="你還沒有驗屍紀錄，快用 /forensic 試試手氣！")
+    await ctx.respond(embed=embed)
+
+
+@bot.slash_command(name="forensic_help", description="查看法醫驗屍與法醫海龜湯玩法及可執行鑑識清單")
+async def forensic_help(ctx):
+    await ctx.respond(embed=forensic_ui.build_help_embed(), ephemeral=True)
+
+
+def _love_embed(target, result, revealed: int, spinning: str = None) -> discord.Embed:
+    done = revealed >= len(RandomLove.FIELDS)
+    embed = discord.Embed(
+        title="💘 隨機戀愛挑戰",
+        description=(
+            f"{target.mention} 的命定對象是……" if not done
+            else f"{target.mention} 的命定對象出爐了！"
+        ),
+        color=discord.Color.from_rgb(255, 105, 180),
+    )
+    for i, (key, label) in enumerate(RandomLove.FIELDS):
+        if i < revealed:
+            value = f"**{result[key]}**"
+        elif i == revealed and spinning is not None:
+            value = f"🎰 {spinning}"
+        else:
+            value = "❔"
+        embed.add_field(name=label, value=value, inline=True)
+    if done:
+        embed.set_footer(text="不滿意？再抽一次 /love_challenge 吧！")
+    return embed
+
+
+@bot.slash_command(name="love_challenge", description="隨機戀愛挑戰：抽出你的命定對象條件")
+async def love_challenge(ctx, member: discord.Member = None):
+    target = member or ctx.author
+    result = RandomLove.roll()
+
+    await ctx.respond(embed=_love_embed(target, result, 0, RandomLove.random_value(RandomLove.FIELDS[0][0])))
+    try:
+        for i, (key, _) in enumerate(RandomLove.FIELDS):
+            # 每個欄位輪播幾次再停下
+            for _ in range(2):
+                await asyncio.sleep(0.6)
+                await ctx.edit(embed=_love_embed(target, result, i, RandomLove.random_value(key)))
+            await asyncio.sleep(0.6)
+            next_spin = None
+            if i + 1 < len(RandomLove.FIELDS):
+                next_spin = RandomLove.random_value(RandomLove.FIELDS[i + 1][0])
+            await ctx.edit(embed=_love_embed(target, result, i + 1, next_spin))
+    except discord.HTTPException as e:
+        print(f"love_challenge 動畫失敗: {e}")
+        await ctx.edit(embed=_love_embed(target, result, len(RandomLove.FIELDS)))
+
 
 async def main():
     app = create_app(bot)

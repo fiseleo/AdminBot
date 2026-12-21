@@ -1,0 +1,2527 @@
+[
+  {
+    "diagnosis": "氣喘",
+    "department": "心臟胸腔",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "急性支氣管炎",
+    "department": "心臟胸腔",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "心房顫動",
+    "department": "心臟胸腔",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "陣發性心室上心搏過速",
+    "department": "心臟胸腔",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "原發性高血壓",
+    "department": "心臟胸腔",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "穩定型心絞痛",
+    "department": "心臟胸腔",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "肋軟骨炎",
+    "department": "心臟胸腔",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "胸膜炎",
+    "department": "心臟胸腔",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "急性氣管炎",
+    "department": "心臟胸腔",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "姿態性低血壓",
+    "department": "心臟胸腔",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "二尖瓣脫垂",
+    "department": "心臟胸腔",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "肺部挫傷",
+    "department": "心臟胸腔",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "過度換氣症候群",
+    "department": "心臟胸腔",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "慢性支氣管炎",
+    "department": "心臟胸腔",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "急性心包膜炎",
+    "department": "心臟胸腔",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "心肌炎",
+    "department": "心臟胸腔",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "主動脈瓣狹窄",
+    "department": "心臟胸腔",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "二尖瓣狹窄",
+    "department": "心臟胸腔",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "主動脈瓣逆流",
+    "department": "心臟胸腔",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "二尖瓣逆流",
+    "department": "心臟胸腔",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "肺動脈高壓",
+    "department": "心臟胸腔",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "支氣管擴張症",
+    "department": "心臟胸腔",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "膿胸",
+    "department": "心臟胸腔",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "肋膜積液",
+    "department": "心臟胸腔",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "肺膿瘍",
+    "department": "心臟胸腔",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "肺癌",
+    "department": "心臟胸腔",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "肥厚型心肌病變",
+    "department": "心臟胸腔",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "擴張型心肌病變",
+    "department": "心臟胸腔",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "病竇症候群",
+    "department": "心臟胸腔",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "完全性房室傳導阻滯",
+    "department": "心臟胸腔",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "心室心搏過速",
+    "department": "心臟胸腔",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "深層靜脈血栓",
+    "department": "心臟胸腔",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "周邊動脈阻塞疾病",
+    "department": "心臟胸腔",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "頸動脈狹窄",
+    "department": "心臟胸腔",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "肺纖維化",
+    "department": "心臟胸腔",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "睡眠呼吸中止症候群",
+    "department": "心臟胸腔",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "心包膜填塞",
+    "department": "心臟胸腔",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "縮窄性心包膜炎",
+    "department": "心臟胸腔",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "章魚壺心肌症（心碎症候群）",
+    "department": "心臟胸腔",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "布魯蓋達氏症候群",
+    "department": "心臟胸腔",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "沃夫巴金森懷特症候群",
+    "department": "心臟胸腔",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "長QT症候群",
+    "department": "心臟胸腔",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "肺類肉瘤病",
+    "department": "心臟胸腔",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "肺泡蛋白沉著症",
+    "department": "心臟胸腔",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "肺動靜脈畸形",
+    "department": "心臟胸腔",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "肺淋巴管平滑肌瘤病",
+    "department": "心臟胸腔",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "上腔靜脈症候群",
+    "department": "心臟胸腔",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "胸腺瘤",
+    "department": "心臟胸腔",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "縱膈炎",
+    "department": "心臟胸腔",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "肺麴菌球",
+    "department": "心臟胸腔",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "過敏性肺炎",
+    "department": "心臟胸腔",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "特發性肺纖維化",
+    "department": "心臟胸腔",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "心房黏液瘤",
+    "department": "心臟胸腔",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "胃食道逆流",
+    "department": "腸胃肝膽",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "急性腸胃炎",
+    "department": "腸胃肝膽",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "大腸激躁症",
+    "department": "腸胃肝膽",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "胃潰瘍",
+    "department": "腸胃肝膽",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "急性胃炎",
+    "department": "腸胃肝膽",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "痔瘡",
+    "department": "腸胃肝膽",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "肛裂",
+    "department": "腸胃肝膽",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "膽結石",
+    "department": "腸胃肝膽",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "慢性便秘",
+    "department": "腸胃肝膽",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "乳糖不耐症",
+    "department": "腸胃肝膽",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "食物中毒",
+    "department": "腸胃肝膽",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "功能性消化不良",
+    "department": "腸胃肝膽",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "幽門螺旋桿菌胃炎",
+    "department": "腸胃肝膽",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "潰瘍性結腸炎",
+    "department": "腸胃肝膽",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "克隆氏症",
+    "department": "腸胃肝膽",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "大腸憩室炎",
+    "department": "腸胃肝膽",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "缺血性大腸炎",
+    "department": "腸胃肝膽",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "偽膜性腸炎",
+    "department": "腸胃肝膽",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "急性膽管炎",
+    "department": "腸胃肝膽",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "總膽管結石",
+    "department": "腸胃肝膽",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "慢性胰臟炎",
+    "department": "腸胃肝膽",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "胃癌",
+    "department": "腸胃肝膽",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "食道癌",
+    "department": "腸胃肝膽",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "胰臟癌",
+    "department": "腸胃肝膽",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "食道靜脈曲張出血",
+    "department": "腸胃肝膽",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "自發性細菌性腹膜炎",
+    "department": "腸胃肝膽",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "酒精性肝炎",
+    "department": "腸胃肝膽",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "急性A型肝炎",
+    "department": "腸胃肝膽",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "急性B型肝炎",
+    "department": "腸胃肝膽",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "慢性C型肝炎",
+    "department": "腸胃肝膽",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "腸阻塞",
+    "department": "腸胃肝膽",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "麻痺性腸阻塞",
+    "department": "腸胃肝膽",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "消化道息肉",
+    "department": "腸胃肝膽",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "巴瑞特氏食道",
+    "department": "腸胃肝膽",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "馬洛里—魏斯氏撕裂傷",
+    "department": "腸胃肝膽",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "自體免疫性肝炎",
+    "department": "腸胃肝膽",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "原發性膽汁性膽管炎",
+    "department": "腸胃肝膽",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "原發性硬化性膽管炎",
+    "department": "腸胃肝膽",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "布—加氏症候群",
+    "department": "腸胃肝膽",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "食道弛緩不能症",
+    "department": "腸胃肝膽",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "嗜酸性球性食道炎",
+    "department": "腸胃肝膽",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "乳糜瀉",
+    "department": "腸胃肝膽",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "惠普爾氏病",
+    "department": "腸胃肝膽",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "柔林格—艾里森氏症候群",
+    "department": "腸胃肝膽",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "類癌症候群",
+    "department": "腸胃肝膽",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "缺血性腸病變（腸中風）",
+    "department": "腸胃肝膽",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "肝性腦病變",
+    "department": "腸胃肝膽",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "肝腎症候群",
+    "department": "腸胃肝膽",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "食道破裂（Boerhaave 症候群）",
+    "department": "腸胃肝膽",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "急性膽囊氣腫",
+    "department": "腸胃肝膽",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "膽囊癌",
+    "department": "腸胃肝膽",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "壺腹周圍癌",
+    "department": "腸胃肝膽",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "胡蘿蔔素血症",
+    "department": "腸胃肝膽",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "吉伯特氏症候群",
+    "department": "腸胃肝膽",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "急性咽喉炎",
+    "department": "感染科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "急性扁桃腺炎",
+    "department": "感染科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "一般感冒",
+    "department": "感染科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "蜂窩性組織炎",
+    "department": "感染科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "水痘",
+    "department": "感染科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "諾羅病毒腸胃炎",
+    "department": "感染科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "沙門氏菌腸炎",
+    "department": "感染科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "黴菌性皮膚感染（足癬）",
+    "department": "感染科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "單純皰疹",
+    "department": "感染科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "急性中耳炎",
+    "department": "感染科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "丹毒",
+    "department": "感染科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "疥瘡",
+    "department": "感染科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "黴漿菌肺炎",
+    "department": "感染科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "退伍軍人症",
+    "department": "感染科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "百日咳",
+    "department": "感染科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "猩紅熱",
+    "department": "感染科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "腮腺炎",
+    "department": "感染科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "麻疹",
+    "department": "感染科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "德國麻疹",
+    "department": "感染科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "梅毒",
+    "department": "感染科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "淋病",
+    "department": "感染科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "披衣菌尿道炎",
+    "department": "感染科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "敗血症",
+    "department": "感染科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "傷寒",
+    "department": "感染科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "細菌性痢疾",
+    "department": "感染科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "鉤端螺旋體病",
+    "department": "感染科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "貓抓病",
+    "department": "感染科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "弓漿蟲病",
+    "department": "感染科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "念珠菌食道炎",
+    "department": "感染科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "隱球菌腦膜炎",
+    "department": "感染科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "病毒性腦膜炎",
+    "department": "感染科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "單純皰疹腦炎",
+    "department": "感染科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "骨髓炎",
+    "department": "感染科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "化膿性關節炎",
+    "department": "感染科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "壞死性筋膜炎",
+    "department": "感染科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "瘧疾",
+    "department": "感染科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "屈公病",
+    "department": "感染科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "茲卡病毒感染症",
+    "department": "感染科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "日本腦炎",
+    "department": "感染科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "漢他病毒症候群",
+    "department": "感染科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "類鼻疽",
+    "department": "感染科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "布魯氏菌病",
+    "department": "感染科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "萊姆病",
+    "department": "感染科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "Q熱",
+    "department": "感染科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "破傷風",
+    "department": "感染科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "肉毒桿菌中毒",
+    "department": "感染科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "狂犬病",
+    "department": "感染科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "炭疽病",
+    "department": "感染科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "霍亂",
+    "department": "感染科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "肺囊蟲肺炎",
+    "department": "感染科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "巨細胞病毒感染",
+    "department": "感染科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "侵襲性麴菌病",
+    "department": "感染科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "毛黴菌病",
+    "department": "感染科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "廣東住血線蟲腦膜炎",
+    "department": "感染科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "旋毛蟲病",
+    "department": "感染科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "中華肝吸蟲感染",
+    "department": "感染科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "包蟲病",
+    "department": "感染科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "毒蛇咬傷（出血性／神經性）",
+    "department": "感染科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "第二型糖尿病",
+    "department": "內分泌代謝",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "低血糖",
+    "department": "內分泌代謝",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "高血脂症",
+    "department": "內分泌代謝",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "代謝症候群",
+    "department": "內分泌代謝",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "單純性甲狀腺腫",
+    "department": "內分泌代謝",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "維生素D缺乏症",
+    "department": "內分泌代謝",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "骨質疏鬆症",
+    "department": "內分泌代謝",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "高尿酸血症",
+    "department": "內分泌代謝",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "高滲透壓高血糖狀態（HHS）",
+    "department": "內分泌代謝",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "亞急性甲狀腺炎",
+    "department": "內分泌代謝",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "甲狀腺結節",
+    "department": "內分泌代謝",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "甲狀腺癌",
+    "department": "內分泌代謝",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "原發性副甲狀腺機能亢進",
+    "department": "內分泌代謝",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "副甲狀腺機能低下",
+    "department": "內分泌代謝",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "高泌乳素血症",
+    "department": "內分泌代謝",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "尿崩症",
+    "department": "內分泌代謝",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "抗利尿激素不當分泌症候群（SIADH）",
+    "department": "內分泌代謝",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "多囊性卵巢症候群",
+    "department": "內分泌代謝",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "骨軟化症",
+    "department": "內分泌代謝",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "低血鉀症",
+    "department": "內分泌代謝",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "高血鉀症",
+    "department": "內分泌代謝",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "低血鈉症",
+    "department": "內分泌代謝",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "高血鈣症",
+    "department": "內分泌代謝",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "甲狀腺風暴",
+    "department": "內分泌代謝",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "黏液水腫昏迷",
+    "department": "內分泌代謝",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "肢端肥大症",
+    "department": "內分泌代謝",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "腦下垂體中風",
+    "department": "內分泌代謝",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "席漢氏症候群",
+    "department": "內分泌代謝",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "先天性腎上腺增生症",
+    "department": "內分泌代謝",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "多發性內分泌腫瘤（MEN）",
+    "department": "內分泌代謝",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "胰島素瘤",
+    "department": "內分泌代謝",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "升糖素瘤",
+    "department": "內分泌代謝",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "血色素沉著症",
+    "department": "內分泌代謝",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "急性間歇性紫質症",
+    "department": "內分泌代謝",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "法布瑞氏症",
+    "department": "內分泌代謝",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "龐貝氏症",
+    "department": "內分泌代謝",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "腎上腺危象",
+    "department": "內分泌代謝",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "骨佩吉特氏病",
+    "department": "內分泌代謝",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "偏頭痛",
+    "department": "神經內科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "緊張型頭痛",
+    "department": "神經內科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "良性陣發性姿勢性眩暈（耳石脫落）",
+    "department": "神經內科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "貝爾氏麻痺",
+    "department": "神經內科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "腕隧道症候群",
+    "department": "神經內科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "肘隧道症候群",
+    "department": "神經內科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "週邊神經病變",
+    "department": "神經內科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "不寧腿症候群",
+    "department": "神經內科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "原發性顫抖",
+    "department": "神經內科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "叢發性頭痛",
+    "department": "神經內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "短暫性腦缺血發作（TIA）",
+    "department": "神經內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "出血性腦中風",
+    "department": "神經內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "硬腦膜下血腫",
+    "department": "神經內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "硬腦膜上血腫",
+    "department": "神經內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "癲癇發作",
+    "department": "神經內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "癲癇重積狀態",
+    "department": "神經內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "帕金森氏症",
+    "department": "神經內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "阿茲海默症",
+    "department": "神經內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "血管性失智症",
+    "department": "神經內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "多發性硬化症",
+    "department": "神經內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "前庭神經炎",
+    "department": "神經內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "腦膿瘍",
+    "department": "神經內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "常壓性水腦症",
+    "department": "神經內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "頸椎脊髓病變",
+    "department": "神經內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "馬尾症候群",
+    "department": "神經內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "視神經炎",
+    "department": "神經內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "肌萎縮性側索硬化症（漸凍人）",
+    "department": "神經內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "路易氏體失智症",
+    "department": "神經內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "亨丁頓舞蹈症",
+    "department": "神經內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "藍伯—伊頓肌無力症候群",
+    "department": "神經內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "顳動脈炎（巨細胞動脈炎）",
+    "department": "神經內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "腦靜脈竇血栓",
+    "department": "神經內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "可逆性腦血管收縮症候群",
+    "department": "神經內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "韋尼克腦病變",
+    "department": "神經內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "亞急性脊髓聯合變性",
+    "department": "神經內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "自體免疫性腦炎（抗NMDA受體腦炎）",
+    "department": "神經內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "庫賈氏病",
+    "department": "神經內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "動靜脈畸形破裂",
+    "department": "神經內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "延髓外側症候群（Wallenberg 症候群）",
+    "department": "神經內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "脊髓空洞症",
+    "department": "神經內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "腦幹膠質瘤",
+    "department": "神經內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "腹股溝疝氣",
+    "department": "急診外科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "急性肛門周圍膿瘍",
+    "department": "急診外科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "鎖骨骨折",
+    "department": "急診外科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "橈骨遠端骨折",
+    "department": "急診外科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "踝關節扭傷",
+    "department": "急診外科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "氣胸（外傷性）",
+    "department": "急診外科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "皮脂腺囊腫發炎",
+    "department": "急診外科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "甲溝炎",
+    "department": "急診外科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "嵌頓性疝氣",
+    "department": "急診外科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "乙狀結腸扭轉",
+    "department": "急診外科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "急性腸繫膜缺血",
+    "department": "急診外科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "脾臟破裂",
+    "department": "急診外科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "肝臟撕裂傷",
+    "department": "急診外科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "血胸",
+    "department": "急診外科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "張力性氣胸",
+    "department": "急診外科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "連枷胸",
+    "department": "急診外科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "腔室症候群",
+    "department": "急診外科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "股骨頸骨折",
+    "department": "急診外科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "開放性骨折",
+    "department": "急診外科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "阿基里斯腱斷裂",
+    "department": "急診外科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "前十字韌帶斷裂",
+    "department": "急診外科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "急性下肢動脈栓塞",
+    "department": "急診外科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "腹主動脈瘤破裂",
+    "department": "急診外科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "扁桃腺周圍膿瘍",
+    "department": "急診外科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "深頸部感染",
+    "department": "急診外科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "弗尼爾氏壞疽",
+    "department": "急診外科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "脂肪栓塞症候群",
+    "department": "急診外科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "路德維希氏咽峽炎",
+    "department": "急診外科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "主動脈腸道瘻管",
+    "department": "急診外科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "惡性高熱",
+    "department": "急診外科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "頸動脈剝離",
+    "department": "急診外科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "氣管食道瘻管",
+    "department": "急診外科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "縱膈畸胎瘤",
+    "department": "急診外科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "橫膈疝氣",
+    "department": "急診外科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "創傷性主動脈損傷",
+    "department": "急診外科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "高壓電灼傷併發橫紋肌溶解",
+    "department": "急診外科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "缺葉酸／維生素B12巨球性貧血",
+    "department": "內科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "慢性腎臟病",
+    "department": "內科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "腎病症候群",
+    "department": "內科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "過敏性鼻炎",
+    "department": "內科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "蕁麻疹",
+    "department": "內科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "藥物過敏（藥疹）",
+    "department": "內科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "中暑／熱衰竭",
+    "department": "內科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "失溫症",
+    "department": "內科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "低血壓休克",
+    "department": "內科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "急性腎損傷",
+    "department": "內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "急性腎絲球腎炎",
+    "department": "內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "IgA腎病變",
+    "department": "內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "多囊腎",
+    "department": "內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "腎小管酸中毒",
+    "department": "內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "再生不良性貧血",
+    "department": "內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "自體免疫溶血性貧血",
+    "department": "內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "特發性血小板低下紫斑症（ITP）",
+    "department": "內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "急性骨髓性白血病",
+    "department": "內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "慢性骨髓性白血病",
+    "department": "內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "何杰金氏淋巴瘤",
+    "department": "內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "非何杰金氏淋巴瘤",
+    "department": "內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "修格蘭氏症候群（乾燥症）",
+    "department": "內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "硬皮症",
+    "department": "內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "皮肌炎／多發性肌炎",
+    "department": "內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "乾癬性關節炎",
+    "department": "內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "反應性關節炎",
+    "department": "內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "過敏性休克",
+    "department": "內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "低血容量休克",
+    "department": "內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "有機磷農藥中毒",
+    "department": "內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "甲醇中毒",
+    "department": "內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "酒精戒斷症候群",
+    "department": "內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "鋰鹽中毒",
+    "department": "內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "毛地黃中毒",
+    "department": "內科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "血栓性血小板低下紫斑症（TTP）",
+    "department": "內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "溶血性尿毒症候群（HUS）",
+    "department": "內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "瀰漫性血管內凝血（DIC）",
+    "department": "內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "陣發性夜間血紅素尿症（PNH）",
+    "department": "內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "真性紅血球增多症",
+    "department": "內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "骨髓纖維化",
+    "department": "內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "類澱粉沉積症",
+    "department": "內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "貝塞特氏症",
+    "department": "內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "肉芽腫性多血管炎（韋格納氏肉芽腫）",
+    "department": "內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "嗜酸性肉芽腫性多血管炎",
+    "department": "內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "結節性多動脈炎",
+    "department": "內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "成人史迪爾氏病",
+    "department": "內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "IgG4相關性疾病",
+    "department": "內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "抗磷脂抗體症候群",
+    "department": "內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "古德帕斯徹氏症候群",
+    "department": "內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "噬血細胞性淋巴組織細胞增生症（HLH）",
+    "department": "內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "血清素症候群",
+    "department": "內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "抗精神病藥物惡性症候群",
+    "department": "內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "變性血紅素血症",
+    "department": "內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "氰化物中毒",
+    "department": "內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "鉛中毒",
+    "department": "內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "秋水仙素中毒",
+    "department": "內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "百草枯中毒",
+    "department": "內科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "急性結膜炎",
+    "department": "其他專科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "麥粒腫（針眼）",
+    "department": "其他專科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "乾眼症",
+    "department": "其他專科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "白內障",
+    "department": "其他專科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "外耳炎",
+    "department": "其他專科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "耳垢栓塞",
+    "department": "其他專科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "急性喉炎",
+    "department": "其他專科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "良性攝護腺肥大",
+    "department": "其他專科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "急性副睪炎",
+    "department": "其他專科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "精索靜脈曲張",
+    "department": "其他專科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "陰道念珠菌感染",
+    "department": "其他專科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "細菌性陰道炎",
+    "department": "其他專科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "原發性經痛",
+    "department": "其他專科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "異位性皮膚炎",
+    "department": "其他專科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "接觸性皮膚炎",
+    "department": "其他專科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "脂漏性皮膚炎",
+    "department": "其他專科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "尋常性乾癬",
+    "department": "其他專科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "玫瑰糠疹",
+    "department": "其他專科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "足底筋膜炎",
+    "department": "其他專科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "網球肘",
+    "department": "其他專科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "媽媽手",
+    "department": "其他專科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "五十肩（沾黏性肩關節囊炎）",
+    "department": "其他專科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "前葡萄膜炎（虹彩炎）",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "角膜潰瘍",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "視網膜中央動脈阻塞",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "視網膜中央靜脈阻塞",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "黃斑部病變",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "眼窩蜂窩性組織炎",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "突發性耳聾",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "慢性中耳炎併膽脂瘤",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "鼻咽癌",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "喉癌",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "子宮肌瘤",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "子宮內膜異位症（巧克力囊腫）",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "骨盆腔發炎",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "卵巢囊腫扭轉",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "前置胎盤",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "胎盤早期剝離",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "子癇前症",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "子宮頸癌",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "子宮內膜癌",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "卵巢癌",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "腎細胞癌",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "膀胱癌",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "攝護腺癌",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "睪丸癌",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "急性細菌性攝護腺炎",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "陰囊水腫",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "基底細胞癌",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "鱗狀細胞癌",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "惡性黑色素瘤",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "天皰瘡",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "類天皰瘡",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "結節性紅斑",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "焦磷酸鈣沉積症（假性痛風）",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "股骨頭缺血性壞死",
+    "department": "其他專科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "史蒂芬強森症候群（SJS）",
+    "department": "其他專科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "毒性表皮壞死鬆解症（TEN）",
+    "department": "其他專科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "藥物反應伴嗜酸性球增多症（DRESS）",
+    "department": "其他專科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "眼內炎",
+    "department": "其他專科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "交感性眼炎",
+    "department": "其他專科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "小柳—原田氏症",
+    "department": "其他專科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "聽神經瘤",
+    "department": "其他專科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "外淋巴瘻管",
+    "department": "其他專科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "妊娠劇吐併發韋尼克腦病變",
+    "department": "其他專科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "HELLP症候群",
+    "department": "其他專科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "羊水栓塞",
+    "department": "其他專科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "葡萄胎（妊娠滋養層細胞疾病）",
+    "department": "其他專科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "滋養層細胞腫瘤",
+    "department": "其他專科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "間質性膀胱炎",
+    "department": "其他專科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "後腹腔纖維化",
+    "department": "其他專科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "陰莖異常勃起（Priapism）",
+    "department": "其他專科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "壞疽性膿皮症",
+    "department": "其他專科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "嗜中性球皮膚病（Sweet 症候群）",
+    "department": "其他專科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "多發性軟骨炎",
+    "department": "其他專科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "纖維肌痛症",
+    "department": "其他專科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "複雜性區域疼痛症候群",
+    "department": "其他專科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "玫瑰疹（嬰兒玫瑰疹）",
+    "department": "兒科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "急性細支氣管炎",
+    "department": "兒科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "輪狀病毒腸胃炎",
+    "department": "兒科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "水痘（兒童）",
+    "department": "兒科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "熱性痙攣",
+    "department": "兒科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "鵝口瘡（口腔念珠菌感染）",
+    "department": "兒科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "尿布疹",
+    "department": "兒科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "兒童急性中耳炎",
+    "department": "兒科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "腺病毒咽結膜熱",
+    "department": "兒科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "蟯蟲感染",
+    "department": "兒科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "兒童便秘",
+    "department": "兒科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "新生兒黃疸（生理性）",
+    "department": "兒科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "肥厚性幽門狹窄",
+    "department": "兒科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "先天性巨結腸症",
+    "department": "兒科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "梅克爾憩室",
+    "department": "兒科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "過敏性紫斑症（Henoch-Schönlein 紫斑）",
+    "department": "兒科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "幼年特發性關節炎",
+    "department": "兒科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "急性風濕熱",
+    "department": "兒科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "腎病症候群（微小病變型）",
+    "department": "兒科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "鏈球菌感染後急性腎絲球腎炎",
+    "department": "兒科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "兒童第一型糖尿病",
+    "department": "兒科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "先天性心室中膈缺損",
+    "department": "兒科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "法洛氏四重症",
+    "department": "兒科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "開放性動脈導管",
+    "department": "兒科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "呼吸融合病毒（RSV）細支氣管炎",
+    "department": "兒科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "兒童百日咳",
+    "department": "兒科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "佝僂病（維生素D缺乏）",
+    "department": "兒科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "兒童偏頭痛",
+    "department": "兒科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "兒童型失神癲癇",
+    "department": "兒科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "雷氏症候群（Reye syndrome）",
+    "department": "兒科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "膽道閉鎖",
+    "department": "兒科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "先天性腎上腺增生症（兒科失鹽型）",
+    "department": "兒科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "苯酮尿症（PKU）",
+    "department": "兒科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "楓糖尿症",
+    "department": "兒科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "神經母細胞瘤",
+    "department": "兒科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "威爾姆氏腫瘤（腎母細胞瘤）",
+    "department": "兒科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "視網膜母細胞瘤",
+    "department": "兒科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "兒童急性淋巴性白血病",
+    "department": "兒科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "杜興氏肌肉失養症",
+    "department": "兒科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "脊髓性肌肉萎縮症（SMA）",
+    "department": "兒科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "嬰兒點頭痙攣（West 症候群）",
+    "department": "兒科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "先天性橫膈疝氣",
+    "department": "兒科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "中腸扭轉不良（Malrotation with volvulus）",
+    "department": "兒科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "囊狀纖維化",
+    "department": "兒科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "廣泛性焦慮症",
+    "department": "精神科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "社交焦慮症",
+    "department": "精神科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "特定畏懼症",
+    "department": "精神科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "適應障礙症",
+    "department": "精神科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "原發性失眠症",
+    "department": "精神科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "持續性憂鬱症（輕鬱症）",
+    "department": "精神科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "分離焦慮症",
+    "department": "精神科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "廣場畏懼症",
+    "department": "精神科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "強迫症（OCD）",
+    "department": "精神科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "創傷後壓力症候群（PTSD）",
+    "department": "精神科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "急性壓力症",
+    "department": "精神科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "第二型雙相情緒障礙症",
+    "department": "精神科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "產後憂鬱症",
+    "department": "精神科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "神經性厭食症",
+    "department": "精神科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "神經性暴食症",
+    "department": "精神科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "嗜食症",
+    "department": "精神科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "注意力不足過動症（ADHD）",
+    "department": "精神科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "自閉症類群障礙症",
+    "department": "精神科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "妥瑞氏症",
+    "department": "精神科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "身體症狀障礙症",
+    "department": "精神科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "罹病焦慮症（疑病症）",
+    "department": "精神科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "酒精使用障礙症",
+    "department": "精神科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "安非他命誘發精神病症",
+    "department": "精神科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "譫妄（急性意識混亂）",
+    "department": "精神科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "妄想症",
+    "department": "精神科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "情感思覺失調症",
+    "department": "精神科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "解離性身份障礙症",
+    "department": "精神科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "解離性失憶症",
+    "department": "精神科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "轉換症（功能性神經症狀障礙症）",
+    "department": "精神科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "邊緣型人格障礙症",
+    "department": "精神科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "自戀型人格障礙症",
+    "department": "精神科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "反社會型人格障礙症",
+    "department": "精神科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "人為障礙症（孟喬森症候群）",
+    "department": "精神科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "拔毛癖",
+    "department": "精神科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "猝睡症",
+    "department": "精神科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "快速動眼期睡眠行為障礙",
+    "department": "精神科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "緊張症（Catatonia）",
+    "department": "精神科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "科塔爾症候群（活死人妄想）",
+    "department": "精神科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "猩紅熱（兒童）",
+    "department": "兒科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "鏈球菌咽喉炎（兒童）",
+    "department": "兒科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "兒童黴漿菌肺炎",
+    "department": "兒科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "脛骨粗隆骨軟骨炎（Osgood-Schlatter 病）",
+    "department": "兒科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "青少年原發性脊椎側彎",
+    "department": "兒科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "兒童生長痛",
+    "department": "兒科",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "股骨頭骨骺滑脫（SCFE）",
+    "department": "兒科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "兒童性早熟",
+    "department": "兒科",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "骨肉瘤（青少年）",
+    "department": "兒科",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "兒童急性闌尾炎",
+    "department": "兒科",
+    "difficulty": "簡單"
+  }
+]

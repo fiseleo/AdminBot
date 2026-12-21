@@ -523,8 +523,9 @@ def create_app(bot: discord.Bot) -> FastAPI:
         settings = db.get_punish_settings(guild.id)
         now = datetime.datetime.now(datetime.timezone.utc)
 
+        # 只有被加入名單的成員會被計數與禁言
         counters = []
-        for row in db.list_message_counts(guild.id, limit=100):
+        for row in db.list_punish_targets(guild.id):
             target = guild.get_member(row["user_id"])
             timed_out_until = None
             if target is not None and target.communication_disabled_until is not None:
@@ -533,7 +534,9 @@ def create_app(bot: discord.Bot) -> FastAPI:
             counters.append(
                 {
                     **row,
-                    "name": target.display_name if target is not None else f"(已離開) {row['user_id']}",
+                    "name": target.display_name
+                    if target is not None
+                    else f"(已離開) {row['user_name'] or row['user_id']}",
                     "exempt": target is not None and punish.is_exempt(target),
                     "timed_out_until": timed_out_until,
                 }
@@ -579,6 +582,60 @@ def create_app(bot: discord.Bot) -> FastAPI:
             timeout_hours=timeout_hours,
             window_hours=window_hours,
         )
+        return RedirectResponse("/admin/punish", status_code=303)
+
+    @app.post("/admin/punish/targets")
+    async def admin_punish_add_target(
+        request: Request,
+        user_id: str = Form(...),
+        message_limit: Optional[str] = Form(None),
+        timeout_hours: Optional[str] = Form(None),
+        window_hours: Optional[str] = Form(None),
+    ):
+        ctx, resp = await require_admin_context(request)
+        if resp:
+            return resp
+        user, guild, member = ctx
+
+        target_id = _optional_int(user_id)
+        if target_id is None:
+            return HTMLResponse("請填寫正確的 Discord 使用者 ID。", status_code=400)
+
+        limit_value = _optional_int(message_limit)
+        hours_value = _optional_int(timeout_hours)
+        window_value = _optional_int(window_hours)
+        if limit_value is not None and limit_value < 1:
+            return HTMLResponse("發言上限必須至少為 1。", status_code=400)
+        if hours_value is not None and not 1 <= hours_value <= 672:
+            return HTMLResponse("禁言時數必須介於 1 到 672 小時 (28 天)。", status_code=400)
+        if window_value is not None and window_value < 0:
+            return HTMLResponse("計算時間窗不可為負數。", status_code=400)
+
+        target = await get_member(guild, target_id)
+        if target is None:
+            return HTMLResponse("在這個伺服器找不到此成員。", status_code=404)
+
+        db.add_punish_target(
+            guild.id,
+            target.id,
+            str(target),
+            message_limit=limit_value,
+            timeout_hours=hours_value,
+            window_hours=window_value,
+            added_by=user["username"],
+        )
+        db.reset_message_count(guild.id, target.id)
+        return RedirectResponse("/admin/punish", status_code=303)
+
+    @app.post("/admin/punish/{user_id}/remove")
+    async def admin_punish_remove_target(request: Request, user_id: int):
+        ctx, resp = await require_admin_context(request)
+        if resp:
+            return resp
+        user, guild, member = ctx
+
+        db.remove_punish_target(guild.id, user_id)
+        db.reset_message_count(guild.id, user_id)
         return RedirectResponse("/admin/punish", status_code=303)
 
     @app.post("/admin/punish/{user_id}/reset")

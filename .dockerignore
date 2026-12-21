@@ -8,3 +8,4 @@ guess_rank.db
 StudentPortraits/
 students_*_cache.json
 .env
+data/

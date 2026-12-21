@@ -115,6 +115,19 @@ def init_db() -> None:
         )"""
     )
     c.execute(
+        """CREATE TABLE IF NOT EXISTS punish_targets (
+            guild_id INTEGER,
+            user_id INTEGER,
+            user_name TEXT,
+            message_limit INTEGER,
+            timeout_hours INTEGER,
+            window_hours INTEGER,
+            added_by TEXT,
+            added_at TEXT,
+            PRIMARY KEY (guild_id, user_id)
+        )"""
+    )
+    c.execute(
         """CREATE TABLE IF NOT EXISTS message_counters (
             guild_id INTEGER,
             user_id INTEGER,
@@ -186,6 +199,29 @@ def query_messages(
 
     conn.close()
     return rows, total
+
+
+def last_message_times(guild_id: int) -> Dict[int, str]:
+    """每位成員在紀錄中最後一次發言的時間 (UTC ISO 字串)。"""
+    conn = _connect()
+    c = conn.cursor()
+    c.execute(
+        "SELECT author_id, MAX(created_at) AS last_at FROM messages WHERE guild_id = ? GROUP BY author_id",
+        (guild_id,),
+    )
+    rows = {row["author_id"]: row["last_at"] for row in c.fetchall()}
+    conn.close()
+    return rows
+
+
+def first_message_time(guild_id: int) -> Optional[str]:
+    """訊息紀錄最早的時間，用來判斷紀錄是否涵蓋整個查詢區間。"""
+    conn = _connect()
+    c = conn.cursor()
+    c.execute("SELECT MIN(created_at) AS first_at FROM messages WHERE guild_id = ?", (guild_id,))
+    row = c.fetchone()
+    conn.close()
+    return row["first_at"] if row else None
 
 
 def distinct_channels(guild_id: int) -> List[Dict]:
@@ -388,6 +424,104 @@ def set_punish_settings(
     )
     conn.commit()
     conn.close()
+    return settings
+
+
+def add_punish_target(
+    guild_id: int,
+    user_id: int,
+    user_name: str,
+    message_limit: Optional[int] = None,
+    timeout_hours: Optional[int] = None,
+    window_hours: Optional[int] = None,
+    added_by: Optional[str] = None,
+) -> Dict:
+    """把成員加入發言限制名單；沒給的欄位沿用伺服器預設值。"""
+    conn = _connect()
+    c = conn.cursor()
+    c.execute(
+        """INSERT INTO punish_targets
+           (guild_id, user_id, user_name, message_limit, timeout_hours, window_hours, added_by, added_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(guild_id, user_id) DO UPDATE SET
+             user_name=excluded.user_name,
+             message_limit=excluded.message_limit,
+             timeout_hours=excluded.timeout_hours,
+             window_hours=excluded.window_hours,
+             added_by=excluded.added_by,
+             added_at=excluded.added_at""",
+        (
+            guild_id,
+            user_id,
+            user_name,
+            message_limit,
+            timeout_hours,
+            window_hours,
+            added_by,
+            datetime.datetime.utcnow().isoformat(),
+        ),
+    )
+    conn.commit()
+    conn.close()
+    return get_punish_target(guild_id, user_id)
+
+
+def remove_punish_target(guild_id: int, user_id: int) -> bool:
+    conn = _connect()
+    c = conn.cursor()
+    c.execute("DELETE FROM punish_targets WHERE guild_id = ? AND user_id = ?", (guild_id, user_id))
+    removed = c.rowcount > 0
+    conn.commit()
+    conn.close()
+    return removed
+
+
+def get_punish_target(guild_id: int, user_id: int) -> Optional[Dict]:
+    conn = _connect()
+    c = conn.cursor()
+    c.execute(
+        "SELECT * FROM punish_targets WHERE guild_id = ? AND user_id = ?", (guild_id, user_id)
+    )
+    row = c.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def list_punish_targets(guild_id: int) -> List[Dict]:
+    """名單內的成員與各自的發言計數。"""
+    settings = get_punish_settings(guild_id)
+    conn = _connect()
+    c = conn.cursor()
+    c.execute(
+        """SELECT t.*, COALESCE(m.count, 0) AS count, m.window_start, m.last_punished_at
+           FROM punish_targets t
+           LEFT JOIN message_counters m
+             ON m.guild_id = t.guild_id AND m.user_id = t.user_id
+           WHERE t.guild_id = ?
+           ORDER BY count DESC""",
+        (guild_id,),
+    )
+    rows = []
+    for row in c.fetchall():
+        item = dict(row)
+        for key in ("message_limit", "timeout_hours", "window_hours"):
+            item[f"{key}_override"] = item[key]
+            if item[key] is None:
+                item[key] = settings[key]
+        rows.append(item)
+    conn.close()
+    return rows
+
+
+def get_effective_punish_settings(guild_id: int, user_id: int) -> Optional[Dict]:
+    """回傳這名成員實際生效的限制；不在名單內回傳 None。"""
+    target = get_punish_target(guild_id, user_id)
+    if target is None:
+        return None
+    settings = get_punish_settings(guild_id)
+    for key in ("message_limit", "timeout_hours", "window_hours"):
+        if target[key] is not None:
+            settings[key] = target[key]
     return settings
 
 

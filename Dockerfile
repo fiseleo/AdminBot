@@ -6,11 +6,14 @@ ENV PYTHONUNBUFFERED=1
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libgl1 \
     libglib2.0-0 \
+    ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
 COPY requirements.txt .
+# pip < 26.2.2 vendors a certifi that still trusts the compromised eMudhra/emSign CA
+RUN pip install --no-cache-dir --upgrade "pip>=26.2.2"
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .

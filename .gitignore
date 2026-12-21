@@ -207,7 +207,13 @@ marimo/_lsp/
 __marimo__/
 TOKEN.txt
 *.json
+!caibing/*.json
+!caibing/assets/manifest.json
+!forensic/*.json
 StudentPortraits/
 guess_rank.db
 panel.db
+caibing.db
+forensic.db
+probe_members.db
 /data/

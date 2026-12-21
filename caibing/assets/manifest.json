@@ -1,0 +1,450 @@
+{
+  "cxr_normal": {
+    "file": "img_01.webp",
+    "kind": "X光",
+    "title": "Normal posteroanterior (PA) chest radiograph (X-ray).jpg",
+    "author": "Mikael Häggström",
+    "license": "CC0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Normal_posteroanterior_(PA)_chest_radiograph_(X-ray).jpg"
+  },
+  "cxr_pneumothorax": {
+    "file": "img_02.webp",
+    "kind": "X光",
+    "title": "Pneu.jpg",
+    "author": "Lucien Monfils",
+    "license": "CC BY-SA 3.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Pneu.jpg"
+  },
+  "cxr_copd": {
+    "file": "img_03.webp",
+    "kind": "X光",
+    "title": "COPD.JPG",
+    "author": "James Heilman, MD",
+    "license": "CC BY-SA 3.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:COPD.JPG"
+  },
+  "cxr_pneumonia": {
+    "file": "img_04.webp",
+    "kind": "X光",
+    "title": "Mittellappenpneumonie.jpg",
+    "author": "Hellerhoff",
+    "license": "CC BY-SA 3.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Mittellappenpneumonie.jpg"
+  },
+  "cxr_tb": {
+    "file": "img_05.webp",
+    "kind": "X光",
+    "title": "Chest plain film. Fibrotic cavitary Tuberculosis.jpg",
+    "author": "Giller Boris",
+    "license": "CC0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Chest_plain_film._Fibrotic_cavitary_Tuberculosis.jpg"
+  },
+  "cxr_kerley_b": {
+    "file": "img_06.webp",
+    "kind": "X光",
+    "title": "Chest radiograph of a lung with Kerley B lines.jpg",
+    "author": "Mikael Häggström",
+    "license": "CC0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Chest_radiograph_of_a_lung_with_Kerley_B_lines.jpg"
+  },
+  "ecg_normal": {
+    "file": "img_07.webp",
+    "kind": "心電圖",
+    "title": "12 lead generated sinus rhythm.JPG",
+    "author": "Glenlarson",
+    "license": "Public domain",
+    "source_url": "https://commons.wikimedia.org/wiki/File:12_lead_generated_sinus_rhythm.JPG"
+  },
+  "ecg_inferior_stemi": {
+    "file": "img_08.webp",
+    "kind": "心電圖",
+    "title": "12 lead generated inferior MI.JPG",
+    "author": "Glenlarson",
+    "license": "Public domain",
+    "source_url": "https://commons.wikimedia.org/wiki/File:12_lead_generated_inferior_MI.JPG"
+  },
+  "ecg_afib": {
+    "file": "img_09.webp",
+    "kind": "心電圖",
+    "title": "ECG Atrial Fibrillation 90 bpm.jpg",
+    "author": "Ewingdo",
+    "license": "CC BY-SA 4.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:ECG_Atrial_Fibrillation_90_bpm.jpg"
+  },
+  "us_normal_abdomen": {
+    "file": "img_10.webp",
+    "kind": "超音波",
+    "title": "Ultrasonography of a normal liver.jpg",
+    "author": "Mikael Häggström",
+    "license": "CC0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Ultrasonography_of_a_normal_liver.jpg"
+  },
+  "us_cholecystitis": {
+    "file": "img_11.webp",
+    "kind": "超音波",
+    "title": "Ultrasonography of cholecystitis.jpg",
+    "author": "Mikael Häggström, M.D. Author info - Reusing images- Conf…",
+    "license": "CC0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Ultrasonography_of_cholecystitis.jpg"
+  },
+  "us_appendicitis": {
+    "file": "img_12.webp",
+    "kind": "超音波",
+    "title": "Appendizitis Sonographie.jpg",
+    "author": "Hellerhoff",
+    "license": "CC BY-SA 3.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Appendizitis_Sonographie.jpg"
+  },
+  "us_hydronephrosis": {
+    "file": "img_13.webp",
+    "kind": "超音波",
+    "title": "Upper urinary tract dilatation ultrasound 110328094734 0958280.jpg",
+    "author": "Nevit Dilmen (talk)",
+    "license": "CC BY-SA 3.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Upper_urinary_tract_dilatation_ultrasound_110328094734_0958280.jpg"
+  },
+  "us_fatty_liver": {
+    "file": "img_14.webp",
+    "kind": "超音波",
+    "title": "Steatosis hepatis - Sonographie 001.jpg",
+    "author": "Hellerhoff",
+    "license": "CC BY-SA 3.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Steatosis_hepatis_-_Sonographie_001.jpg"
+  },
+  "us_graves": {
+    "file": "img_15.webp",
+    "kind": "超音波",
+    "title": "Morbus Basedow Sonographie 22W - US - 001.jpg",
+    "author": "Hellerhoff",
+    "license": "CC BY-SA 4.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Morbus_Basedow_Sonographie_22W_-_US_-_001.jpg"
+  },
+  "us_dvt": {
+    "file": "img_16.webp",
+    "kind": "血管超音波",
+    "title": "DVTUS.PNG",
+    "author": "James Heilman, MD",
+    "license": "CC BY-SA 3.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:DVTUS.PNG"
+  },
+  "us_breast_mass": {
+    "file": "img_17.webp",
+    "kind": "超音波",
+    "title": "Breast cancer ultrasound 1509101321.jpg",
+    "author": "Nevit Dilmen (talk)",
+    "license": "CC BY-SA 3.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Breast_cancer_ultrasound_1509101321.jpg"
+  },
+  "ct_brain_normal": {
+    "file": "img_18.webp",
+    "kind": "電腦斷層",
+    "title": "CT of a normal brain, axial 22.png",
+    "author": "Mikael Häggström, M.D. Author info - Reusing images- Conf…",
+    "license": "CC0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:CT_of_a_normal_brain,_axial_22.png"
+  },
+  "ct_appendicitis": {
+    "file": "img_19.webp",
+    "kind": "電腦斷層",
+    "title": "Appendicitis.png",
+    "author": "James Heilman, MD",
+    "license": "CC BY-SA 4.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Appendicitis.png"
+  },
+  "ct_cholecystitis": {
+    "file": "img_20.webp",
+    "kind": "電腦斷層",
+    "title": "CT of cholecystitis.jpg",
+    "author": "Mikael Häggström, M.D. Author info - Reusing images- Conf…",
+    "license": "CC0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:CT_of_cholecystitis.jpg"
+  },
+  "ct_pancreatitis": {
+    "file": "img_21.webp",
+    "kind": "電腦斷層",
+    "title": "Akute exsudative Pankreatitis - CT axial.jpg",
+    "author": "Hellerhoff",
+    "license": "CC BY-SA 3.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Akute_exsudative_Pankreatitis_-_CT_axial.jpg"
+  },
+  "ct_ureter_stone": {
+    "file": "img_22.webp",
+    "kind": "電腦斷層",
+    "title": "PstoneUVJ.png",
+    "author": "James Heilman, MD",
+    "license": "CC BY-SA 3.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:PstoneUVJ.png"
+  },
+  "ct_pneumothorax": {
+    "file": "img_23.webp",
+    "kind": "電腦斷層",
+    "title": "PneumoCT.png",
+    "author": "James Heilman, MD",
+    "license": "CC BY-SA 4.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:PneumoCT.png"
+  },
+  "ct_pe": {
+    "file": "img_24.webp",
+    "kind": "電腦斷層",
+    "title": "CTA Chest With Massive Pulmonary Embolism and Complete Occlusion.jpg",
+    "author": "Rvahudson",
+    "license": "CC BY-SA 4.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:CTA_Chest_With_Massive_Pulmonary_Embolism_and_Complete_Occlusion.jpg"
+  },
+  "ct_aortic_dissection": {
+    "file": "img_25.webp",
+    "kind": "電腦斷層",
+    "title": "TypeAdissection.png",
+    "author": "James Heilman, MD",
+    "license": "CC BY-SA 3.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:TypeAdissection.png"
+  },
+  "ct_pheochromocytoma": {
+    "file": "img_26.webp",
+    "kind": "電腦斷層",
+    "title": "Phaeochromozytoma CT.jpg",
+    "author": "Drahreg01",
+    "license": "CC BY-SA 3.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Phaeochromozytoma_CT.jpg"
+  },
+  "ct_pneumonia": {
+    "file": "img_27.webp",
+    "kind": "電腦斷層",
+    "title": "CT of lobar pneumonia.jpg",
+    "author": "Mikael Häggström, M.D. Author info - Reusing images- Conf…",
+    "license": "CC0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:CT_of_lobar_pneumonia.jpg"
+  },
+  "mri_brain_normal": {
+    "file": "img_28.webp",
+    "kind": "磁振造影",
+    "title": "Brain-T2-axial.png",
+    "author": "Sean Novak",
+    "license": "CC BY-SA 4.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Brain-T2-axial.png"
+  },
+  "mri_stroke_dwi": {
+    "file": "img_29.webp",
+    "kind": "磁振造影",
+    "title": "DWE MRI of cerebral infarction.png",
+    "author": "edit Shazia Mirza and Sankalp Gokhale See also source art…",
+    "license": "CC BY 4.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:DWE_MRI_of_cerebral_infarction.png"
+  },
+  "mri_spine_herniation": {
+    "file": "img_30.webp",
+    "kind": "磁振造影",
+    "title": "L4-l5-disc-herniation.png",
+    "author": "Edave",
+    "license": "CC BY-SA 3.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:L4-l5-disc-herniation.png"
+  },
+  "endo_duodenal_ulcer": {
+    "file": "img_31.webp",
+    "kind": "內視鏡",
+    "title": "Duodenal ulcer, Forrest III, healing phase.jpg",
+    "author": "Jmarchn",
+    "license": "CC BY-SA 3.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Duodenal_ulcer,_Forrest_III,_healing_phase.jpg"
+  },
+  "endo_colon_ca": {
+    "file": "img_32.webp",
+    "kind": "內視鏡",
+    "title": "Colonic carcinoma of rectosigmoid portion2.JPG",
+    "author": "藤澤孝志",
+    "license": "CC BY-SA 3.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Colonic_carcinoma_of_rectosigmoid_portion2.JPG"
+  },
+  "fundus_normal": {
+    "file": "img_33.webp",
+    "kind": "眼底攝影",
+    "title": "Fundus photograph of normal left eye.jpg",
+    "author": "Mikael Häggström. When using this image in external works…",
+    "license": "CC0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Fundus_photograph_of_normal_left_eye.jpg"
+  },
+  "fundus_diabetic": {
+    "file": "img_34.webp",
+    "kind": "眼底攝影",
+    "title": "Fundus - diabetic retinopathy.png",
+    "author": "Shaofeng Hao, Changyan Liu, Na Li, Yanrong Wu, Dongdong L…",
+    "license": "CC BY 4.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Fundus_-_diabetic_retinopathy.png"
+  },
+  "mg_normal": {
+    "file": "img_35.webp",
+    "kind": "乳房攝影",
+    "title": "Mammogram showing normal dense breasts.jpg",
+    "author": "Unknown photographer",
+    "license": "Public domain",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Mammogram_showing_normal_dense_breasts.jpg"
+  },
+  "micro_gout_crystals": {
+    "file": "img_36.webp",
+    "kind": "顯微鏡",
+    "title": "Uric acid crystals in polarized light.png",
+    "author": "Mikael Häggström, M.D. Author info - Reusing images- Conf…",
+    "license": "CC0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Uric_acid_crystals_in_polarized_light.png"
+  },
+  "micro_ida_smear": {
+    "file": "img_37.webp",
+    "kind": "顯微鏡",
+    "title": "Iron-deficiency Anemia, Peripheral Blood Smear (4422704616).jpg",
+    "author": "Ed Uthman from Houston, TX, USA",
+    "license": "CC BY 2.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Iron-deficiency_Anemia,_Peripheral_Blood_Smear_(4422704616).jpg"
+  },
+  "micro_thal_smear": {
+    "file": "img_38.webp",
+    "kind": "顯微鏡",
+    "title": "B-Thal.jpg",
+    "author": "Dr Graham Beards",
+    "license": "CC BY-SA 4.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:B-Thal.jpg"
+  },
+  "kub_normal": {
+    "file": "img_39.webp",
+    "kind": "X光",
+    "title": "Medical X-Ray imaging ADR02 nevit.jpg",
+    "author": "Nevit Dilmen (talk)",
+    "license": "CC BY-SA 3.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Medical_X-Ray_imaging_ADR02_nevit.jpg"
+  },
+  "kub_pneumoperitoneum": {
+    "file": "img_40.webp",
+    "kind": "X光",
+    "title": "Double wall sign.jpg",
+    "author": "Scott1751",
+    "license": "CC BY-SA 3.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Double_wall_sign.jpg"
+  },
+  "skull_normal": {
+    "file": "img_41.webp",
+    "kind": "X光",
+    "title": "X-ray of the human skull (side view).jpg",
+    "author": "Nyechologist",
+    "license": "CC BY 3.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:X-ray_of_the_human_skull_(side_view).jpg"
+  },
+  "skull_sinusitis": {
+    "file": "img_42.webp",
+    "kind": "X光",
+    "title": "Sinusitis maxillaris Roe 001.jpg",
+    "author": "Hellerhoff",
+    "license": "CC BY-SA 3.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Sinusitis_maxillaris_Roe_001.jpg"
+  },
+  "pelvis_normal": {
+    "file": "img_43.webp",
+    "kind": "X光",
+    "title": "Normal adult male human pelvis.jpg",
+    "author": "Cedar Sinai Medical Center of Beverly Hills, California",
+    "license": "Public domain",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Normal_adult_male_human_pelvis.jpg"
+  },
+  "spine_normal": {
+    "file": "img_44.webp",
+    "kind": "X光",
+    "title": "Lateral lumbar x ray.jpg",
+    "author": "FitBro",
+    "license": "CC BY-SA 4.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Lateral_lumbar_x_ray.jpg"
+  },
+  "neck_normal": {
+    "file": "img_45.webp",
+    "kind": "X光",
+    "title": "Cervical Xray Lateral View.jpg",
+    "author": "Stillwaterising",
+    "license": "CC0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Cervical_Xray_Lateral_View.jpg"
+  },
+  "upper_limb_normal": {
+    "file": "img_46.webp",
+    "kind": "X光",
+    "title": "Anteroposterior glenoid (Grashey view) X-ray of a normal shoulder.jpg",
+    "author": "Mikael Häggström",
+    "license": "CC0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Anteroposterior_glenoid_(Grashey_view)_X-ray_of_a_normal_shoulder.jpg"
+  },
+  "lower_limb_normal": {
+    "file": "img_47.webp",
+    "kind": "X光",
+    "title": "X-ray of a normal knee by anteroposterior projection.jpg",
+    "author": "Mikael Häggström, M.D. Author info - Reusing images- Conf…",
+    "license": "CC0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:X-ray_of_a_normal_knee_by_anteroposterior_projection.jpg"
+  },
+  "lower_limb_oa": {
+    "file": "img_48.webp",
+    "kind": "X光",
+    "title": "Varus Knee Osteoarthritis Xray.jpg",
+    "author": "NP2025",
+    "license": "CC BY-SA 4.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Varus_Knee_Osteoarthritis_Xray.jpg"
+  },
+  "ct_abdomen_normal": {
+    "file": "img_49.webp",
+    "kind": "電腦斷層",
+    "title": "CT of a normal abdomen and pelvis, thumbnail.png",
+    "author": "Mikael Häggström, M.D. Author info - Reusing images- Conf…",
+    "license": "CC0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:CT_of_a_normal_abdomen_and_pelvis,_thumbnail.png"
+  },
+  "ct_cirrhosis": {
+    "file": "img_50.webp",
+    "kind": "電腦斷層",
+    "title": "Arterial and portal venous phase CT of cirrhosis and hepatocellular carcinoma.jpg",
+    "author": "Kristie Guite, Louis Hinshaw and Fred Lee",
+    "license": "CC BY 3.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Arterial_and_portal_venous_phase_CT_of_cirrhosis_and_hepatocellular_carcinoma.jpg"
+  },
+  "ct_chest_emphysema": {
+    "file": "img_51.webp",
+    "kind": "電腦斷層",
+    "title": "Zentrilobulaeres Lungenemphysem 65M - CT - 001.jpg",
+    "author": "Hellerhoff",
+    "license": "CC BY-SA 4.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Zentrilobulaeres_Lungenemphysem_65M_-_CT_-_001.jpg"
+  },
+  "us_kidney_normal": {
+    "file": "img_52.webp",
+    "kind": "超音波",
+    "title": "Right kidney seen on abdominal ultrasound.jpg",
+    "author": "Ptrump16",
+    "license": "CC BY-SA 4.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Right_kidney_seen_on_abdominal_ultrasound.jpg"
+  },
+  "us_pelvis_normal": {
+    "file": "img_53.webp",
+    "kind": "超音波",
+    "title": "Echographie pelvienne, aplio toshiba ssa 700 5 2004 03.JPG",
+    "author": "Anne Mousse",
+    "license": "CC0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Echographie_pelvienne,_aplio_toshiba_ssa_700_5_2004_03.JPG"
+  },
+  "us_hashimoto": {
+    "file": "img_54.webp",
+    "kind": "超音波",
+    "title": "Hashimoto-Thyreoiditis.JPG",
+    "author": "Drahreg01",
+    "license": "CC BY-SA 3.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Hashimoto-Thyreoiditis.JPG"
+  },
+  "us_ckd": {
+    "file": "img_55.webp",
+    "kind": "超音波",
+    "title": "Ultrasonography of chronic renal disease caused by glomerulonephritis.jpg",
+    "author": "Kristoffer Lindskov Hansen, Michael Bachmann Nielsen and …",
+    "license": "CC BY 4.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Ultrasonography_of_chronic_renal_disease_caused_by_glomerulonephritis.jpg"
+  },
+  "mri_brain_sag": {
+    "file": "img_56.webp",
+    "kind": "磁振造影",
+    "title": "Brain MRI 120329 T1 Sag 82M.png",
+    "author": "Nevit Dilmen (talk)",
+    "license": "CC BY-SA 3.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Brain_MRI_120329_T1_Sag_82M.png"
+  }
+}

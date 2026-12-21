@@ -4,8 +4,10 @@
 
 <h2 class="section-title">規則設定</h2>
 <p class="muted">
-    成員在本伺服器發言達到上限後，機器人會自動禁言指定時數。禁言後計數歸零，
-    解禁後要再次達到上限才會被罰。擁有管理權限或 admin 身分組的成員不受限制。
+    <strong>只有被加入下方名單的成員會被計數與禁言</strong>，其他人不受影響。
+    名單成員發言達到上限後，機器人會自動禁言指定時數；禁言後計數歸零，解禁後要再次達到上限才會被罰。
+    擁有管理權限或 admin 身分組的成員即使在名單內也不會被禁言。
+    這裡的數值是預設值，個別成員可在加入名單時另外指定。
 </p>
 <form method="post" action="/admin/punish/settings" class="stack-form">
     <label class="switch-row">
@@ -27,10 +29,18 @@
     <button type="submit" class="btn btn-primary">儲存設定</button>
 </form>
 
-<h2 class="section-title">成員發言次數</h2>
+<h2 class="section-title">發言限制名單</h2>
 {% if not settings.enabled %}
 <p class="muted">系統目前為停用狀態，以下計數不會觸發禁言。</p>
 {% endif %}
+<form method="post" action="/admin/punish/targets" class="filter-form">
+    <input type="text" name="user_id" placeholder="Discord 使用者 ID" required>
+    <input type="number" name="message_limit" min="1" placeholder="發言上限 (預設 {{ settings.message_limit }})">
+    <input type="number" name="timeout_hours" min="1" max="672" placeholder="禁言時數 (預設 {{ settings.timeout_hours }})">
+    <input type="number" name="window_hours" min="0" placeholder="時間窗 (預設 {{ settings.window_hours }})">
+    <button type="submit" class="btn btn-primary">加入名單</button>
+</form>
+<p class="muted">也可以在 Discord 用 <code>/punish_add @成員</code> 加入、<code>/punish_remove @成員</code> 移除。</p>
 {% if counters %}
 <div class="table-wrap">
 <table>
@@ -38,6 +48,7 @@
         <tr>
             <th>成員</th>
             <th>發言次數</th>
+            <th>禁言時數</th>
             <th>狀態</th>
             <th>本次計算起點 (UTC)</th>
             <th>上次自動禁言 (UTC)</th>
@@ -48,16 +59,17 @@
     {% for row in counters %}
     <tr>
         <td>{{ row.name }}</td>
-        <td>{{ row.count }} / {{ settings.message_limit }}</td>
+        <td>{{ row.count }} / {{ row.message_limit }}{% if row.message_limit_override %} <span class="tag tag-muted">個別設定</span>{% endif %}</td>
+        <td>{{ row.timeout_hours }} 小時{% if row.timeout_hours_override %} <span class="tag tag-muted">個別設定</span>{% endif %}</td>
         <td>
             {% if row.exempt %}
             <span class="tag tag-muted">豁免</span>
             {% elif row.timed_out_until %}
             <span class="tag tag-danger">禁言至 {{ row.timed_out_until.strftime('%Y-%m-%d %H:%M') }} UTC</span>
-            {% elif row.count >= settings.message_limit %}
+            {% elif row.count >= row.message_limit %}
             <span class="tag tag-danger">已達上限</span>
             {% else %}
-            <span class="tag tag-owned">剩 {{ settings.message_limit - row.count }} 則</span>
+            <span class="tag tag-owned">剩 {{ row.message_limit - row.count }} 則</span>
             {% endif %}
         </td>
         <td>{{ row.window_start or '-' }}</td>
@@ -71,6 +83,9 @@
                 <button type="submit" class="btn btn-danger">解除禁言</button>
             </form>
             {% endif %}
+            <form method="post" action="/admin/punish/{{ row.user_id }}/remove" class="inline-form">
+                <button type="submit" class="btn btn-danger">移出名單</button>
+            </form>
         </td>
     </tr>
     {% endfor %}
@@ -78,6 +93,6 @@
 </table>
 </div>
 {% else %}
-<p class="muted">還沒有任何發言計數紀錄。</p>
+<p class="muted">名單是空的，目前沒有任何人受發言次數限制。</p>
 {% endif %}
 {% endblock %}
