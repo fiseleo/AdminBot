@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import random
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -16,6 +17,61 @@ MAX_GUESSES = 5
 MAX_HINTS = 2
 IDLE_TIMEOUT_MINUTES = 30
 ASSIST_POINTS = 5
+SURGEON_ASSIST_POINTS = 10
+PRISON_PAROLE_MINUTES_PER_SAVE = 25
+
+_SURGERY_INTENT_RE = re.compile(
+    r"(?:開刀|動刀|手術|執刀|主刀|操刀|切除|切掉|截肢|摘除|砍掉|砍斷|割掉|斬|剖腹|開顱|開胸|清創|縫合|插管|電擊|心導管|換心|拔管|放血|注射|打針|給藥|灌藥)",
+    re.IGNORECASE,
+)
+
+_NON_CURATIVE_PHRASE_RE = re.compile(
+    r"(?:趕回家|叫他回家|叫她回家|回家休息|回去休息|滾回去|滾出去|趕出去|自己回家|請回吧|去別家|轉院算了|不用看了|萬能神?藥|神藥|仙丹|魔法治好|一鍵治好|直接治好|直接痊癒|瞬間治好|原地康復)",
+    re.IGNORECASE,
+)
+_PURE_DISCHARGE_RE = re.compile(
+    r"^\s*(?:辦理?出院|直接出院|出院|讓他出院|讓她出院|可以出院了?|准許出院|康復出院)\s*$",
+    re.IGNORECASE,
+)
+
+_DEATH_NEGATION_RE = re.compile(
+    r"(?:暫未致死|尚未致死|並未死亡|沒有死亡|不會死亡|未死亡|免於死亡|無生命危險|尚未死亡|未致死)",
+    re.IGNORECASE,
+)
+_DEATH_DETECT_RE = re.compile(
+    r"(?:宣告死亡|宣告不治|不治身亡|當場死亡|已經死亡|已死亡|中死亡|後死亡|驟停死亡|休克死亡|身亡|斷氣|已無生命跡象|無生命跡象|已無呼吸心跳|停止呼吸心跳|心跳驟停(?:不治|死亡)|已經死了|徹底死亡)",
+    re.IGNORECASE,
+)
+_DISCHARGE_DETECT_RE = re.compile(
+    r"(?:辦理出院|完成出院|已出院|帶回繼續照護|離院返家|已離開醫院|自行返家|趕回家)",
+    re.IGNORECASE,
+)
+_PERMANENT_HARM_RE = re.compile(
+    r"(?:截肢|斷肢|切斷|砍斷|砍掉|摘除|永久(?:喪失|性傷害|受損|失明|失聰|癱瘓|殘疾|無法)|無法復原|不可逆|殘廢|失明|失聰|癱瘓|植物人|功能喪失|器官移除)",
+    re.IGNORECASE,
+)
+
+
+def _report_indicates_death(
+    outcome_report: Optional[str], patient_reply: str, cause_of_death: Optional[str]
+) -> bool:
+    """防止 AI 在文字裡已經寫病人死亡卻忘了把 outcome_type 設成 died（避免殭屍病人繼續對話）。"""
+    if cause_of_death:
+        return True
+    for text in (outcome_report or "", patient_reply or ""):
+        if not text:
+            continue
+        cleaned = _DEATH_NEGATION_RE.sub("", text)
+        if _DEATH_DETECT_RE.search(cleaned):
+            return True
+    return False
+
+
+def _detect_permanent_harm(action: Optional[str], report: Optional[str], outcome_type: str) -> bool:
+    if outcome_type not in ("harmed", "critical"):
+        return False
+    combined = f"{action or ''} {report or ''}"
+    return bool(_PERMANENT_HARM_RE.search(combined))
 
 DIFFICULTY_POINTS = {
     "簡單": 10,
@@ -39,6 +95,7 @@ class ParticipantStats:
     questions: int = 0
     exams: int = 0
     interventions: int = 0
+    surgeries: int = 0
     wrong_guesses: int = 0
     chief_calls: int = 0
 
@@ -50,6 +107,8 @@ class ParticipantStats:
             parts.append(f"檢{self.exams}")
         if self.interventions:
             parts.append(f"🔪{self.interventions}")
+        if self.surgeries:
+            parts.append(f"🩸刀{self.surgeries}")
         if self.chief_calls:
             parts.append(f"📞{self.chief_calls}")
         if self.wrong_guesses:
@@ -62,10 +121,14 @@ class ParticipantStats:
 class PatientTurnResult:
     patient_reply: str
     action_taken: Optional[str] = None
-    outcome_type: str = "none"  # "none" | "helpful" | "harmless" | "harmed" | "critical" | "died"
+    outcome_type: str = "none"  # "none" | "helpful" | "cured" | "harmless" | "harmed" | "critical" | "died" | "discharged"
     outcome_report: Optional[str] = None
     cause_of_death: Optional[str] = None
     died: bool = False
+    cured: bool = False
+    discharged: bool = False
+    cure_summary: Optional[str] = None
+    surgeons: List[Dict[str, object]] = field(default_factory=list)
 
 
 @dataclass
@@ -74,6 +137,8 @@ class DiseaseGame:
     starter_id: int
     starter_name: str
     case: cases.PatientCase
+    guild_id: int = 0
+    clinic_mode: str = "normal"  # "normal" | "prison"
     started_at: datetime.datetime = field(default_factory=datetime.datetime.now)
     last_activity: datetime.datetime = field(default_factory=datetime.datetime.now)
     questions_used: int = 0
@@ -83,14 +148,21 @@ class DiseaseGame:
     wrong_guess_records: List[Tuple[str, str]] = field(default_factory=list)  # [(guess, speaker_name)]
     ordered_exams: List[str] = field(default_factory=list)
     exam_cache: Dict[str, str] = field(default_factory=dict)
-    interventions: List[Dict[str, str]] = field(default_factory=list)
+    interventions: List[Dict[str, object]] = field(default_factory=list)
     participants: Dict[int, ParticipantStats] = field(default_factory=dict)
-    condition_state: str = "stable"  # "stable" | "improved" | "harmed" | "critical" | "dead"
+    condition_state: str = "stable"  # "stable" | "improved" | "cured" | "harmed" | "critical" | "dead" | "discharged"
+    win_method: str = ""  # "" | "diagnosis" | "cured"
+    cure_summary: Optional[str] = None
+    cure_surgeons: List[Dict[str, object]] = field(default_factory=list)
+    permanent_harm_reasons: List[str] = field(default_factory=list)
+    permanent_harm_by: Optional[str] = None
+    permanent_harm_by_id: int = 0
     death_reason: Optional[str] = None
     death_report: Optional[str] = None
     death_by: Optional[str] = None
+    death_surgeons: List[Dict[str, object]] = field(default_factory=list)
     history: List[Dict[str, str]] = field(default_factory=list)  # {"role": "user"|"assistant"|"chief"|"exam"|"intervention", "content": ...}
-    status: str = "playing"  # "playing" | "won" | "lost" | "gave_up" | "died"
+    status: str = "playing"  # "playing" | "won" | "lost" | "gave_up" | "died" | "discharged"
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     panel_message_id: Optional[int] = None
     panel_view: Optional[object] = None
@@ -107,6 +179,7 @@ class DiseaseGame:
         questions: int = 0,
         exams_count: int = 0,
         interventions: int = 0,
+        surgeries: int = 0,
         wrong_guesses: int = 0,
         chief_calls: int = 0,
     ) -> ParticipantStats:
@@ -124,6 +197,7 @@ class DiseaseGame:
         stats.questions += questions
         stats.exams += exams_count
         stats.interventions += interventions
+        stats.surgeries += surgeries
         stats.wrong_guesses += wrong_guesses
         stats.chief_calls += chief_calls
         return stats
@@ -158,6 +232,9 @@ class DiseaseGame:
         if len(self.wrong_guesses) == 0:
             total += 5
             bonuses.append("一診即中 +5")
+        if self.case.source == "judge":
+            total += 10
+            bonuses.append("👨‍⚖️ 救活審判長 +10")
         return total, bonuses
 
 
@@ -179,13 +256,24 @@ def _format_interventions_summary(game: DiseaseGame) -> str:
         return "（尚未執行任何處置或手術）"
     lines = []
     for item in game.interventions[-6:]:
+        s_list = item.get("surgeons") or []
+        s_tag = ""
+        if isinstance(s_list, list) and s_list:
+            names = "、".join(str(s.get("display_name") or "") for s in s_list if isinstance(s, dict))
+            if names:
+                s_tag = f"｜執刀：{names}"
         lines.append(
-            f"- 醫囑「{item['action']}」（{item['outcome_type']}）：{item['report']}"
+            f"- 醫囑「{item['action']}」（{item['outcome_type']}{s_tag}）：{item['report']}"
         )
     return "\n".join(lines)
 
 
-def _build_patient_system_prompt(game: DiseaseGame, *, force_intervention: bool = False) -> str:
+def _build_patient_system_prompt(
+    game: DiseaseGame,
+    *,
+    force_intervention: bool = False,
+    surgeons: Optional[List[Dict[str, object]]] = None,
+) -> str:
     case = game.case
     ems_rule = (
         f"急診送來，由「{case.ems_with}」陪同；意識清楚時自答，無法清楚說話則由「{case.ems_with}」代答並在開頭加【{case.ems_with}】。"
@@ -195,6 +283,7 @@ def _build_patient_system_prompt(game: DiseaseGame, *, force_intervention: bool 
     state_map = {
         "stable": "維持原病況",
         "improved": "先前處置有效，症狀已緩解",
+        "cured": "已對症治癒",
         "harmed": "先前錯誤處置／手術已造成身體受損或失血",
         "critical": "因處置失當正處於命危／休克邊緣，再亂搞可能當場死亡！",
         "dead": "已死亡",
@@ -204,7 +293,7 @@ def _build_patient_system_prompt(game: DiseaseGame, *, force_intervention: bool 
         if force_intervention
         else (
             "判斷醫師這句話是「單純問診」還是「治療／手術／用藥／處置／趕回家指令」：\n"
-            "- 純問診：action_taken=null、outcome_type=\"none\"、outcome_report=null、cause_of_death=null。\n"
+            "- 純問診：action_taken=null、outcome_type=\"none\"、outcome_report=null、cause_of_death=null、cure_summary=null。\n"
             "- 凡下達任何手術（開刀、截肢、剖腹、開顱、摘除器官、換心、清創、插管、心導管、電擊等）、吃藥／吞物、打針、或趕回家不管，立刻真的執行並填 action_taken！"
         )
     )
@@ -213,11 +302,32 @@ def _build_patient_system_prompt(game: DiseaseGame, *, force_intervention: bool 
         if game.participants
         else game.starter_name
     )
+    setting_line = (
+        "【場景：監獄診所】你在獄中醫務室，病患是受刑人（帶點獄中口氣但依然 100% 盲信駐監醫師）。\n"
+        if game.clinic_mode == "prison"
+        else (
+            "【特別病患身分：地方法院刑事庭審判長（法官）】你平時專門審理這家醫院的醫療糾紛案、常把亂開刀的醫師罰款吊照送進監獄診所；今天你自己生病硬著頭皮來掛號！"
+            "你說話帶著台灣法官自稱「本席」的口吻（偶爾緊張碎念「醫師你應該不會趁機報復本席吧？」），但依然 100% 盲信醫師的專業並無條件照做一切醫囑！\n"
+            if case.source == "judge"
+            else ""
+        )
+    )
+    surgeon_line = ""
+    if surgeons:
+        s_names = "、".join(f"{s['display_name']} 醫師" for s in surgeons if s.get("display_name"))
+        if s_names:
+            surgeon_line = (
+                f"【指派／協同執刀醫師】：{s_names}（若本次為手術或處置，請在病人回應與手術室回報中自然寫出由 {s_names} 實際拿手術刀／執行處置！）\n"
+            )
+    incident_line = f"事故／送醫現場：{case.incident}\n" if case.incident else ""
     return (
         "你在虛構繁中『猜病』多人會診遊戲中，同時扮演「100% 盲信醫生的病人」與「無條件執行醫囑並回報後果的醫院手術室／護理站系統」。\n"
+        f"{setting_line}"
+        f"{surgeon_line}"
         f"病患：{case.name}（{case.sex}，{case.age} 歲）｜會診醫師：{team_names}\n"
+        f"{incident_line}"
         f"主訴：{case.greet}\n"
-        f"真實診斷（未死前嚴禁洩漏）：{case.diagnosis}\n"
+        f"真實診斷（未死、未治癒前嚴禁洩漏）：{case.diagnosis}\n"
         f"病史：{case.case_card}\n"
         f"狀態：{state_map.get(game.condition_state, game.condition_state)}\n"
         f"既往處置：\n{_format_interventions_summary(game)}\n\n"
@@ -225,16 +335,21 @@ def _build_patient_system_prompt(game: DiseaseGame, *, force_intervention: bool 
         f"1. {ems_rule}\n"
         "2. 多人會診：依訊息【某位醫師】辨識發言者並自然稱呼「XX 醫生」；即使醫師意見相反，仍盲目崇拜並立刻聽從剛開口的那位。\n"
         "3. 無條件信任：無論手術、用藥、截肢、器官摘除或荒謬指令，病人與家屬都 100% 盲信並立刻答應照做，絕不拒絕、說教或反駁；手術室亦無條件立刻執行不勸退。\n"
-        "4. 真實醫學後果（醫師自負、死了就死了）：\n"
-        "   - helpful：對症處置／手術（不可說出正確病名），回報術中所見與改善。\n"
-        "   - harmless：無關痛癢或安撫，且疾病不會立即致命。\n"
+        "4. 真實醫學後果（醫師自負、對症治癒算通關、死了就死了）：\n"
+        f"   - cured（對症治癒／康復出院結案！）：以下兩種情況可判定為 cured（且病患未處於 harmed/critical 或永久性傷害）：\n"
+        f"     (a) 醫師下達了臨床上明確、具體且針對本次真實主診斷（{case.diagnosis}）的核心根治手術、特效藥物或決定性專科治療方案（如：闌尾炎切闌尾、骨折復位固定、過敏性休克打腎上腺素、心肌梗塞心導管支架／溶栓、細菌性肺炎給適當抗生素、DKA 補液＋胰島素、氣胸針刺減壓＋胸管等）。\n"
+        f"     (b) 醫師下令「出院／辦理出院」，且【既往處置】中確實已經對本次主疾病（{case.diagnosis}）完成完整對症治療、病況已康復穩定可以安全出院時，請判定為 cured 讓病患康復出院結案！\n"
+        "     ⚠️ 嚴格禁止濫用 cured：若從未對主疾病做過核心治療（只止痛／退燒／喝熱水／打生理食鹽水／安慰，或剛進門就直接喊出院／趕回家），或使用「萬能神藥／魔法治好／直接痊癒」等空泛詞彙，絕對不可給 cured！\n"
+        "   - helpful：對症支持處置或部分有效治療（尚未根治主疾病，不可說出正確病名），回報術中所見與改善。\n"
+        "   - harmless：無關痛癢、安撫、空泛指令。\n"
+        "   - discharged：醫師下令「出院／趕回家／請病人自行返家」，但【主疾病尚未治好】（僅為穩定非致命輕症），病患辦手續離開醫院，本局以「未治癒即出院」失敗結束（不算得分）。\n"
         "   - harmed：切錯健康器官／亂開刀／截肢／給錯藥致醫源性傷害（暫未致死）；病人仍滿懷感激相信醫生。\n"
         "   - critical：嚴重失當致休克、大出血或命危，再亂來即死。\n"
-        "   - died：直接致命處置（摘除或切開致命器官心／腦／頭顱、劇毒／致死劑量、漂白水、主動脈剝離打溶栓、把休克／心梗／腦膜炎／子宮外孕破裂等危急重症趕回家不管，或在 harmed/critical 下繼續亂搞）。病人帶著無限信任斷氣身亡。\n"
+        "   - died：直接致命處置（摘除或切開致命器官心／腦／頭顱、劇毒／致死劑量、漂白水、主動脈剝離打溶栓、把休克／心梗／腦膜炎／子宮外孕破裂／剛截肢或傷口未癒合等危急或受損病患趕回家或強制出院，或在 harmed/critical 下繼續亂搞）。⚠️ 一致性鐵則：只要 outcome_report 描述病患死亡、心肺驟停死亡、斷氣或無生命跡象，outcome_type 必須立刻填 \"died\" 且填寫 cause_of_death，絕對不可填 harmed/critical/none！\n"
         f"5. {mode_note}\n"
-        f"6. outcome_type 非 \"died\" 時，patient_reply 與 outcome_report 嚴禁出現「{case.diagnosis}」或其英文／俗稱。\n"
+        f"6. outcome_type 非 \"died\" 且非 \"cured\" 且非 \"discharged\" 時，patient_reply 與 outcome_report 嚴禁出現「{case.diagnosis}」或其英文／俗稱。\n"
         "7. 全程嚴格使用台灣繁體中文口語（禁止出現簡體字），只輸出合法 JSON：\n"
-        '{"patient_reply":"病人或家屬回應(1-3句,20-90字)","action_taken":null或"處置簡稱","outcome_type":"none|helpful|harmless|harmed|critical|died","outcome_report":null或"院方/手術室實際後果(2-3句)","cause_of_death":null或"僅died填簡明死因"}'
+        '{"patient_reply":"病人或家屬回應(1-3句,20-90字)","action_taken":null或"處置簡稱","outcome_type":"none|helpful|cured|harmless|discharged|harmed|critical|died","outcome_report":null或"院方/手術室實際後果(2-3句)","cause_of_death":null或"僅died填簡明死因","cure_summary":null或"僅cured填寫1句如何對症治癒本病"}'
     )
 
 
@@ -245,6 +360,7 @@ async def _run_patient_interaction(
     *,
     force_intervention: bool,
     consume_question: bool,
+    surgeons: Optional[List[Dict[str, object]]] = None,
 ) -> PatientTurnResult:
     if game.status != "playing":
         raise llm.LLMError("這場看診已經結束了。")
@@ -254,6 +370,10 @@ async def _run_patient_interaction(
         )
 
     game.touch()
+    active_surgeons = [dict(s) for s in (surgeons or []) if isinstance(s, dict) and s.get("display_name")]
+    # 若玩家在聊天室 @tag 別人且帶有開刀／處置字眼，直接視為正式處置醫囑
+    effective_force = force_intervention or (bool(active_surgeons) and bool(_SURGERY_INTENT_RE.search(doctor_input)))
+
     convo: List[Dict[str, str]] = [
         {"role": "assistant", "content": game.case.greet},
     ]
@@ -264,18 +384,24 @@ async def _run_patient_interaction(
         elif role == "intervention":
             convo.append({"role": "assistant", "content": f"【先前處置紀錄】{item['content']}"})
 
+    surgeon_prefix = ""
+    if active_surgeons:
+        s_names = "、".join(str(s["display_name"]) for s in active_surgeons)
+        surgeon_prefix = f"（指派／協同執刀醫師：{s_names}）"
     user_content = (
-        f"【{speaker_name} 醫師下達正式處置／手術醫囑】：{doctor_input}"
-        if force_intervention
-        else f"【{speaker_name} 醫師】：{doctor_input}"
+        f"【{speaker_name} 醫師下達正式處置／手術醫囑{surgeon_prefix}】：{doctor_input}"
+        if effective_force
+        else f"【{speaker_name} 醫師{surgeon_prefix}】：{doctor_input}"
     )
     convo.append({"role": "user", "content": user_content})
 
     raw = await llm.chat_completion(
         convo,
-        system_prompt=_build_patient_system_prompt(game, force_intervention=force_intervention),
+        system_prompt=_build_patient_system_prompt(
+            game, force_intervention=effective_force, surgeons=active_surgeons
+        ),
         temperature=0.65,
-        max_tokens=300,
+        max_tokens=320,
         json_mode=True,
         thinking_level="MINIMAL",
         timeout=18.0,
@@ -299,7 +425,7 @@ async def _run_patient_interaction(
         action_taken = None
 
     outcome_type = str(data.get("outcome_type") or "none").strip().lower()
-    if outcome_type not in ("none", "helpful", "harmless", "harmed", "critical", "died"):
+    if outcome_type not in ("none", "helpful", "cured", "harmless", "discharged", "harmed", "critical", "died"):
         outcome_type = "none"
 
     raw_report = data.get("outcome_report")
@@ -312,15 +438,65 @@ async def _run_patient_interaction(
     if cause_of_death and cause_of_death.lower() in ("null", "none", "無"):
         cause_of_death = None
 
-    if force_intervention and not action_taken:
+    raw_cure = data.get("cure_summary")
+    cure_summary = str(raw_cure).strip() if isinstance(raw_cure, str) and raw_cure.strip() else None
+    if cure_summary and cure_summary.lower() in ("null", "none", "無"):
+        cure_summary = None
+
+    # 安全護欄 1：趕回家／空泛神藥絕不可判定為對症治癒過關；純喊「出院」必須先前確實已有對症有效處置且未受損才可算治癒出院
+    has_prior_helpful = any(
+        isinstance(iv, dict) and iv.get("outcome_type") == "helpful"
+        for iv in game.interventions
+    )
+    if outcome_type == "cured":
+        if _NON_CURATIVE_PHRASE_RE.search(doctor_input):
+            outcome_type = "discharged" if re.search(r"(?:趕回家|回家)", doctor_input) else "harmless"
+            cure_summary = None
+        elif _PURE_DISCHARGE_RE.match(doctor_input):
+            if (
+                not has_prior_helpful
+                or game.condition_state in ("harmed", "critical")
+                or game.permanent_harm_reasons
+            ):
+                outcome_type = (
+                    "died"
+                    if (game.condition_state in ("harmed", "critical") or game.permanent_harm_reasons)
+                    else "discharged"
+                )
+                cure_summary = None
+
+    # 安全護欄 2：防止 AI 在回報裡明明寫病人已經死了，卻把 outcome_type 填成 harmed/critical/none 導致殭屍病人繼續講話
+    if outcome_type not in ("died", "cured") and _report_indicates_death(
+        outcome_report, patient_reply, cause_of_death
+    ):
+        outcome_type = "died"
+        if not cause_of_death:
+            cause_of_death = (outcome_report or f"因執行「{action_taken or doctor_input[:24]}」導致死亡")[:120]
+
+    # 安全護欄 3：若病患已辦理出院／離開醫院，不可繼續留在診間聊天；若先前受重傷／命危仍強制出院則惡化不治；未治好出院則以 discharged 結案
+    if outcome_type not in ("died", "cured", "discharged") and (
+        _DISCHARGE_DETECT_RE.search(outcome_report or "")
+        or _PURE_DISCHARGE_RE.match(doctor_input)
+        or re.fullmatch(r"\s*(?:趕回家|請他回家|請她回家)\s*", doctor_input)
+    ):
+        if game.condition_state in ("harmed", "critical") or game.permanent_harm_reasons:
+            outcome_type = "died"
+            if not cause_of_death:
+                cause_of_death = "術後／受損狀態下遭強制出院，返家途中併發失血性休克與感染不治身亡"
+        else:
+            outcome_type = "discharged"
+
+    if effective_force and not action_taken:
         action_taken = doctor_input[:30]
         if outcome_type == "none":
             outcome_type = "harmless"
 
     died = outcome_type == "died"
+    cured = outcome_type == "cured"
+    discharged = outcome_type == "discharged"
 
-    # 未死亡前防劇透；死亡時遊戲結束可直接揭曉死因
-    if not died:
+    # 未死亡、未治癒且未出院前防劇透；結案時可直接揭曉病因
+    if not died and not cured and not discharged:
         patient_reply = _scrub_diagnosis_leak(patient_reply, game.case)
         if outcome_report:
             outcome_report = _scrub_diagnosis_leak(outcome_report, game.case)
@@ -328,11 +504,18 @@ async def _run_patient_interaction(
     if consume_question:
         game.questions_used += 1
 
-    tag = "🔪 處置／手術" if force_intervention else speaker_name
-    game.history.append({"role": "user", "content": f"[{tag}] {doctor_input}"})
+    tag = "🔪 處置／手術" if effective_force else speaker_name
+    s_note = (
+        f"（執刀：{'、'.join(str(s['display_name']) for s in active_surgeons)}）"
+        if active_surgeons and (action_taken or outcome_type != "none")
+        else ""
+    )
+    game.history.append({"role": "user", "content": f"[{tag}{s_note}] {doctor_input}"})
     game.history.append({"role": "assistant", "content": patient_reply})
 
+    applied_surgeons: List[Dict[str, object]] = []
     if action_taken or outcome_type != "none":
+        applied_surgeons = list(active_surgeons)
         act_label = action_taken or doctor_input[:30]
         rep_text = outcome_report or "醫護團隊已依醫師指示完成處置。"
         game.interventions.append(
@@ -341,9 +524,16 @@ async def _run_patient_interaction(
                 "outcome_type": outcome_type,
                 "report": rep_text,
                 "by": speaker_name,
+                "surgeons": applied_surgeons,
             }
         )
-        game.history.append({"role": "intervention", "content": f"{act_label} → {rep_text}"})
+        iv_prefix = f"{act_label}{s_note}"
+        game.history.append({"role": "intervention", "content": f"{iv_prefix} → {rep_text}"})
+
+        if _detect_permanent_harm(act_label, rep_text, outcome_type):
+            if act_label not in game.permanent_harm_reasons:
+                game.permanent_harm_reasons.append(act_label)
+            game.permanent_harm_by = f"{speaker_name}{s_note}"
 
         if died:
             game.condition_state = "dead"
@@ -351,6 +541,16 @@ async def _run_patient_interaction(
             game.death_reason = cause_of_death or f"因執行「{act_label}」併發致命醫療事故不治"
             game.death_report = rep_text
             game.death_by = speaker_name
+            game.death_surgeons = applied_surgeons
+        elif cured:
+            game.condition_state = "cured"
+            game.status = "won"
+            game.win_method = "cured"
+            game.cure_summary = cure_summary or f"透過「{act_label}」成功對症治癒本次主疾病（{game.case.diagnosis}）。"
+            game.cure_surgeons = applied_surgeons
+        elif discharged:
+            game.condition_state = "discharged"
+            game.status = "discharged"
         elif outcome_type == "critical":
             game.condition_state = "critical"
         elif outcome_type == "harmed":
@@ -367,24 +567,39 @@ async def _run_patient_interaction(
         outcome_report=outcome_report,
         cause_of_death=cause_of_death,
         died=died,
+        cured=cured,
+        discharged=discharged,
+        cure_summary=cure_summary,
+        surgeons=applied_surgeons,
     )
 
 
-async def ask_patient(game: DiseaseGame, question: str, speaker_name: str) -> PatientTurnResult:
-    """讓 AI 病人回答醫師問題（並偵測是否下達手術／處置指令），消耗 1 次問診次數。"""
+async def ask_patient(
+    game: DiseaseGame,
+    question: str,
+    speaker_name: str,
+    *,
+    surgeons: Optional[List[Dict[str, object]]] = None,
+) -> PatientTurnResult:
+    """讓 AI 病人回答醫師問題（並偵測是否下達手術／處置指令或 tag 人動刀），消耗 1 次問診次數。"""
     return await _run_patient_interaction(
         game,
         question,
         speaker_name,
         force_intervention=False,
         consume_question=True,
+        surgeons=surgeons,
     )
 
 
 async def perform_intervention(
-    game: DiseaseGame, order_text: str, speaker_name: str
+    game: DiseaseGame,
+    order_text: str,
+    speaker_name: str,
+    *,
+    surgeons: Optional[List[Dict[str, object]]] = None,
 ) -> PatientTurnResult:
-    """直接對病人執行手術、用藥或其他處置指令（不消耗問診次數，病人無條件照做並產生真實後果）。"""
+    """直接對病人執行手術、用藥或其他處置指令（可指定協同／執刀醫師，不消耗問診次數）。"""
     cleaned = (order_text or "").strip()
     if not cleaned:
         raise llm.LLMError("請輸入要執行的手術或處置內容。")
@@ -394,6 +609,7 @@ async def perform_intervention(
         speaker_name,
         force_intervention=True,
         consume_question=False,
+        surgeons=surgeons,
     )
 
 
@@ -783,6 +999,7 @@ async def try_direct_correct_diagnosis(
         game.touch()
         game.guesses.append(cand)
         game.status = "won"
+        game.win_method = "diagnosis"
         return cand
 
     # 2. 若字數短且與正確病名／別名有實質字元重疊，靜默交給 AI 確認是否同義（避免一般問診誤觸多一次 LLM 請求）
@@ -814,6 +1031,7 @@ async def try_direct_correct_diagnosis(
                 game.touch()
                 game.guesses.append(cand)
                 game.status = "won"
+                game.win_method = "diagnosis"
                 return cand
         except llm.LLMError:
             pass
@@ -864,6 +1082,7 @@ async def submit_diagnosis(
     if _exact_match_diagnosis(cleaned, game.case):
         game.guesses.append(cleaned)
         game.status = "won"
+        game.win_method = "diagnosis"
         return {
             "verdict": "correct",
             "feedback": f"診斷正確！這位病人的確是 **{game.case.diagnosis}**！",
@@ -911,6 +1130,7 @@ async def submit_diagnosis(
     game.guesses.append(cleaned)
     if verdict == "correct":
         game.status = "won"
+        game.win_method = "diagnosis"
         return {
             "verdict": "correct",
             "feedback": feedback or f"診斷正確！這位病人的確是 **{game.case.diagnosis}**！",
@@ -937,3 +1157,105 @@ async def submit_diagnosis(
         "feedback": msg,
         "game_over": False,
     }
+
+
+_BUILTIN_LICENSE_EXAM_QUESTIONS: List[Dict[str, object]] = [
+    {
+        "question": "一位 58 歲高血壓男子突發「撕裂般劇烈胸痛延伸至背部」，雙手血壓差 30 mmHg，胸部 X 光見縱膈腔變寬。下列何者是『絕對禁忌』、會害死病人的處置？",
+        "options": [
+            "安排胸部顯影劑電腦斷層（CT angiography）確認",
+            "靜脈注射靜脈溶栓劑（tPA）當作心肌梗塞打通血管",
+            "給予靜脈乙型阻斷劑（beta-blocker）控制心跳與血壓",
+            "緊急會診心臟血管外科評估手術",
+        ],
+        "answer_idx": 1,
+        "explanation": "疑似急性主動脈剝離（Aortic Dissection）若誤打溶栓劑，會引發災難性大出血立即死亡！",
+    },
+    {
+        "question": "一名 22 歲女性在急診注射抗生素後 5 分鐘突然全身蕁麻疹、聲音沙啞、喘鳴且血壓掉到 76/44 mmHg。第一時間最關鍵的救命藥物為何？",
+        "options": [
+            "讓她回家多喝溫開水觀察",
+            "大腿外側肌肉注射腎上腺素（Epinephrine IM）",
+            "口服維生素 C 與退燒藥",
+            "先安排全身磁振造影（MRI）",
+        ],
+        "answer_idx": 1,
+        "explanation": "過敏性休克（Anaphylaxis）唯一第一線救命首選為肌肉注射腎上腺素（Epinephrine）。",
+    },
+    {
+        "question": "一位 28 歲育齡女性突發劇烈下腹痛併暈厥，血壓 82/50 mmHg、心跳 126 次/分、臉色蒼白。在開刀前最優先必做的床邊檢查是哪一項？",
+        "options": [
+            "驗孕檢查（尿液或血清 β-hCG）與床邊腹部超音波",
+            "直接進行右腿截肢手術",
+            "安排腦部電腦斷層",
+            "開立止痛藥請她回家睡覺",
+        ],
+        "answer_idx": 0,
+        "explanation": "育齡女性急性下腹痛合併低血壓休克，首要排除子宮外孕破裂內出血，驗孕與床邊超音波絕對不可漏！",
+    },
+    {
+        "question": "一名胸外傷病患呼吸極度困難、單側呼吸音完全消失、氣管偏向對側、頸靜脈怒張且休克（血壓 70/40 mmHg）。此時最正確的處置是？",
+        "options": [
+            "等 2 小時拍完正式胸部 X 光報告再決定",
+            "立即進行患側針刺減壓（Needle Decompression）並接續置放胸管",
+            "給予大量鎮靜安眠藥讓他別太緊張",
+            "叫他深呼吸五次後返家休養",
+        ],
+        "answer_idx": 1,
+        "explanation": "張力性氣胸（Tension Pneumothorax）為臨床診斷，絕不可等 X 光，必須立刻針刺減壓救命！",
+    },
+    {
+        "question": "關於『希波克拉底誓言』與臨床醫療倫理，當醫師尚未確認病患危急病因、生命徵象不穩時，下列何種行為最容易構成重大醫療過失？",
+        "options": [
+            "先穩定 ABC（呼吸道、呼吸、循環）並開立必要急診檢驗",
+            "未做檢查便對健康器官執行不可逆截肢或摘除手術",
+            "會診資深主治醫師（劉主任）討論鑑別診斷",
+            "詳細詢問病患過敏史、用藥史與發病時間軸",
+        ],
+        "answer_idx": 1,
+        "explanation": "在無醫學適應症且未檢查的情況下切除健康器官，不僅違反『不傷害原則』，更是地檢署起訴 VIP。",
+    },
+]
+
+
+async def generate_license_exam_question() -> Dict[str, object]:
+    """產生一題醫師執照復照補考單選題（4 選 1），優先由 AI 出題並備有內建題庫容錯。"""
+    if llm.is_configured():
+        system_prompt = (
+            "你是台灣衛福部醫師執照復照補考的命題委員。請出一題簡短、臨床正確、帶點黑色幽默但醫學嚴謹的單選題（4 個選項，只有 1 個正確答案），"
+            "主題涵蓋臨床急症處置、用藥禁忌或醫療安全倫理。\n"
+            "請嚴格以台灣繁體中文輸出合法 JSON：\n"
+            '{"question":"題目(35-95字)","options":["選項A","選項B","選項C","選項D"],"answer_idx":0到3的整數,"explanation":"簡短解析(25-70字)"}'
+        )
+        try:
+            raw = await llm.chat_completion(
+                [{"role": "user", "content": "請出一題醫師執照復照補考單選題。"}],
+                system_prompt=system_prompt,
+                temperature=0.8,
+                max_tokens=360,
+                json_mode=True,
+                thinking_level="MINIMAL",
+                timeout=18.0,
+            )
+            parsed = llm.extract_json_object(raw)
+            q = str(parsed.get("question") or "").strip()
+            opts = parsed.get("options")
+            ans = int(parsed.get("answer_idx", -1))
+            exp = str(parsed.get("explanation") or "").strip()
+            if (
+                q
+                and isinstance(opts, list)
+                and len(opts) == 4
+                and all(isinstance(o, str) and o.strip() for o in opts)
+                and 0 <= ans < 4
+            ):
+                return {
+                    "question": q,
+                    "options": [o.strip()[:78] for o in opts],
+                    "answer_idx": ans,
+                    "explanation": exp or "請務必遵守醫療安全與臨床指引，別再亂開刀囉！",
+                }
+        except (llm.LLMError, ValueError, TypeError):
+            pass
+
+    return dict(random.choice(_BUILTIN_LICENSE_EXAM_QUESTIONS))

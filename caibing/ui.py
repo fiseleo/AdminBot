@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Callable, Dict, List, Optional, Tuple
+import asyncio
+from typing import Awaitable, Callable, Dict, List, Optional, Tuple
 
 import discord
 
@@ -16,12 +17,24 @@ _DEATH_VIEW_FACTORY: Optional[
     Callable[[engine.DiseaseGame, int, int, str], Optional[discord.ui.View]]
 ] = None
 
+# 可選非同步跨模組掛鉤：病患死亡後自動移送地檢署並由 AI 檢察官審查起訴
+_DEATH_NOTIFY_HOOK: Optional[
+    Callable[[discord.abc.Messageable, engine.DiseaseGame, int, int, str], Awaitable[None]]
+] = None
+
 
 def register_death_view_factory(
     factory: Callable[[engine.DiseaseGame, int, int, str], Optional[discord.ui.View]],
 ) -> None:
     global _DEATH_VIEW_FACTORY
     _DEATH_VIEW_FACTORY = factory
+
+
+def register_death_notify_hook(
+    hook: Callable[[discord.abc.Messageable, engine.DiseaseGame, int, int, str], Awaitable[None]],
+) -> None:
+    global _DEATH_NOTIFY_HOOK
+    _DEATH_NOTIFY_HOOK = hook
 
 
 def build_death_transfer_view(
@@ -36,6 +49,50 @@ def build_death_transfer_view(
         return None
 
 
+def schedule_death_notify(
+    channel: Optional[discord.abc.Messageable],
+    game: engine.DiseaseGame,
+    guild_id: int,
+    doctor_id: int,
+    doctor_name: str,
+) -> None:
+    """在背景排程執行病患死亡後的自動地檢署移送與 AI 檢察官審查。"""
+    if _DEATH_NOTIFY_HOOK is None or channel is None:
+        return
+
+    async def _runner() -> None:
+        try:
+            await _DEATH_NOTIFY_HOOK(channel, game, guild_id, doctor_id, doctor_name)
+        except Exception as err:
+            print(f"自動移送地檢署審查失敗: {err}")
+
+    asyncio.create_task(_runner())
+
+
+def format_sanction_block_message(user_id: int, *, clinic_mode: str = "normal") -> Optional[str]:
+    """檢查醫師是否正遭吊銷執照或入獄服刑；若遭限制則回傳提示訊息，否則回傳 None。"""
+    sanction = db.get_doctor_sanction(user_id)
+    if not sanction:
+        return None
+    status = str(sanction.get("status") or "")
+    rem = int(sanction.get("remaining_minutes") or 1)
+    if status == "jailed":
+        if clinic_mode == "prison":
+            return None
+        saves = int(sanction.get("prison_saves") or 0)
+        return (
+            f"⛓️ 你目前因醫療糾紛判決**入獄服刑中**（剩餘約 **{rem}** 分鐘，獄中已救活 {saves} 人）！\n"
+            f"入獄期間禁止參與一般門診，請前往 **`/prison_clinic`（監獄診所）** 幫受刑人看診，"
+            f"每救活 1 位受刑人可減刑 **{engine.PRISON_PAROLE_MINUTES_PER_SAVE} 分鐘**並有機會提前假釋出獄！"
+        )
+    if status == "revoked":
+        return (
+            f"🚫 你的醫師執照目前遭法院**吊銷中**（剩餘約 **{rem}** 分鐘）！\n"
+            "吊銷期間禁止於診間執業；請等待期滿自動復照，或立即輸入 **`/license_exam`** 參加衛福部復照補考！"
+        )
+    return None
+
+
 def _progress_bar(used: int, total: int, width: int = 10) -> str:
     filled = max(0, min(width, round((used / total) * width))) if total > 0 else 0
     return "█" * filled + "░" * (width - filled)
@@ -43,9 +100,21 @@ def _progress_bar(used: int, total: int, width: int = 10) -> str:
 
 def build_chart_embed(game: engine.DiseaseGame) -> discord.Embed:
     case = game.case
+    is_prison = game.clinic_mode == "prison"
+    is_judge = case.source == "judge"
     is_ems = case.is_ems
-    title_prefix = "🚑 急診猜病" if is_ems else "🏥 猜病診間"
-    color = discord.Color.red() if is_ems else discord.Color.teal()
+    if is_prison:
+        title_prefix = "⛓️ 監獄診所"
+        color = discord.Color.dark_orange()
+    elif is_judge:
+        title_prefix = "👨‍⚖️ 法官掛號看診"
+        color = discord.Color.purple()
+    elif is_ems:
+        title_prefix = "🚑 急診猜病"
+        color = discord.Color.red()
+    else:
+        title_prefix = "🏥 猜病診間"
+        color = discord.Color.teal()
     if game.status == "won":
         color = discord.Color.green()
     elif game.status == "died":
@@ -53,25 +122,49 @@ def build_chart_embed(game: engine.DiseaseGame) -> discord.Embed:
     elif game.status in ("lost", "gave_up"):
         color = discord.Color.dark_grey()
 
-    source_tag = "內建病歷庫" if case.source == "builtin" else "AI 動態病例"
-    ems_badge = f"｜🚑 救護車（{case.ems_with}陪同）" if case.ems_with else ""
+    source_tag = (
+        "監獄衛生科移送"
+        if is_prison
+        else (
+            "地方法院審判長親自求診（救活額外 +10 分！）"
+            if is_judge
+            else ("內建病歷庫" if case.source == "builtin" else "AI 動態病例")
+        )
+    )
+    ems_badge = f"｜🚑 救護車（{case.ems_with}陪同）" if case.ems_with else ("｜🚑 救護車急診" if case.incident else "")
     state_badges = {
         "improved": "｜💚 處置有效緩解",
+        "cured": "｜🌟 已對症治癒康復",
         "harmed": "｜🩹 處置後受損",
         "critical": "｜🚨 命危休克中",
         "dead": "｜💀 已宣告不治",
+        "discharged": "｜🚪 已辦理出院返家",
     }
     state_badge = state_badges.get(game.condition_state, "")
+    incident_block = f"🚨 **事故／送醫現場**：\n> {case.incident}\n\n" if case.incident else ""
 
     embed = discord.Embed(
         title=f"{title_prefix}｜病歷號 `{case.case_no}`",
         description=(
             f"**{case.name}**（{case.sex}，{case.age} 歲）{ems_badge}{state_badge}\n"
             f"科別：**{case.department}**｜難度：**{case.difficulty}**｜來源：{source_tag}\n\n"
+            f"{incident_block}"
             f"💬 **主訴**：\n> {case.greet}"
         ),
         color=color,
     )
+
+    oath_line = ""
+    if not is_prison and game.guild_id:
+        oath = db.get_hippocratic_streak(game.guild_id)
+        oath_line = (
+            f"\n🏛️ **希波克拉底誓言連勝**：全院連續存活 **{oath['current_streak']}** 人"
+            f"（最高紀錄 {oath['best_streak']} 人）"
+        )
+    elif is_prison:
+        oath_line = (
+            f"\n⛓️ **監獄服刑診療**：成功確診或對症治癒受刑人，在監醫師可減刑 **{engine.PRISON_PAROLE_MINUTES_PER_SAVE} 分鐘**！"
+        )
 
     embed.add_field(
         name="看診進度",
@@ -79,6 +172,7 @@ def build_chart_embed(game: engine.DiseaseGame) -> discord.Embed:
             f"已問診：**{game.questions_used}** 次（無上限）\n"
             f"下診斷剩餘：**{game.guesses_left} / {engine.MAX_GUESSES}** 次｜"
             f"劉主任：**{game.hints_left} / {engine.MAX_HINTS}** 次"
+            f"{oath_line}"
         ),
         inline=False,
     )
@@ -97,7 +191,9 @@ def build_chart_embed(game: engine.DiseaseGame) -> discord.Embed:
         iv_lines = []
         icon_map = {
             "helpful": "✅",
+            "cured": "💚",
             "harmless": "📋",
+            "discharged": "🚪",
             "harmed": "⚠️",
             "critical": "🚨",
             "died": "💀",
@@ -155,30 +251,45 @@ def build_patient_reply_embed(
         action_taken = reply.action_taken
         outcome_type = reply.outcome_type
         outcome_report = reply.outcome_report
+        reply_surgeons = reply.surgeons
     else:
         reply_text = str(reply)
         action_taken = None
         outcome_type = "none"
         outcome_report = None
+        reply_surgeons = []
 
     color_map = {
         "none": discord.Color.blurple(),
         "harmless": discord.Color.blurple(),
+        "discharged": discord.Color.dark_grey(),
         "helpful": discord.Color.green(),
+        "cured": discord.Color.brand_green(),
         "harmed": discord.Color.orange(),
         "critical": discord.Color.red(),
         "died": discord.Color.dark_red(),
     }
     prefix_icon = "🔪" if (is_intervention or action_taken) else "🩺"
+    surgeon_line = ""
+    if reply_surgeons:
+        s_mentions = "、".join(
+            str(s.get("mention") or f"**{s.get('display_name', '醫師')}**")
+            for s in reply_surgeons
+            if isinstance(s, dict)
+        )
+        if s_mentions:
+            surgeon_line = f"\n🩸 **實際執刀醫師**：{s_mentions}（負連帶醫療責任）"
     embed = discord.Embed(
-        description=f"{prefix_icon} **{speaker}**：{question}\n\n🗣️ **{case.name}**：{reply_text}",
+        description=f"{prefix_icon} **{speaker}**：{question}{surgeon_line}\n\n🗣️ **{case.name}**：{reply_text}",
         color=color_map.get(outcome_type, discord.Color.blurple()),
     )
 
     if action_taken or outcome_report:
         outcome_titles = {
             "helpful": "✅ 手術／處置回報（有效）",
+            "cured": "💚 治療成功回報（主疾病已對症治癒！）",
             "harmless": "📋 處置執行回報",
+            "discharged": "🚪 辦理出院／離院回報",
             "harmed": "⚠️ 醫療後果回報（病患受損）",
             "critical": "🚨 緊急病危回報（休克／危急）",
             "died": "💀 醫療事故回報（病患宣告不治）",
@@ -194,6 +305,10 @@ def build_patient_reply_embed(
 
     if game.status == "died":
         footer = "💀 病患已宣告不治，本場看診結束！"
+    elif game.status == "discharged":
+        footer = "🚪 病患已依醫囑辦理出院離院，本場看診結束（趕回家不算得分）！"
+    elif game.status == "won" and game.win_method == "cured":
+        footer = "💚 病患主疾病已對症治癒，本場看診過關！"
     else:
         footer = f"已問診 {game.questions_used} 次（無上限）｜下診斷剩 {game.guesses_left} 次"
     embed.set_footer(text=footer)
@@ -307,9 +422,15 @@ def settle_game_records(
     rank: Optional[int] = None
     total_score: Optional[int] = None
     assist_mentions: List[str] = []
+    surgeon_assist_mentions: List[str] = []
+    death_surgeon_mentions: List[str] = []
+    hippocratic: Optional[Dict[str, object]] = None
+    parole_updates: List[Dict[str, object]] = []
 
     if game.status == "won":
         points, bonuses = game.calculate_points()
+        if game.win_method == "cured":
+            bonuses.append("對症治癒通關")
         rank, total_score = db.record_game_result(
             primary_user_id,
             primary_name,
@@ -319,12 +440,31 @@ def settle_game_records(
             diagnosis=case.diagnosis,
             questions_used=game.questions_used,
             guesses_used=len(game.guesses),
+            cured=(game.win_method == "cured"),
         )
-        # 同場有參與問診／開檢查／處置的隊友都拿協作助攻分並記通關
+        cure_surgeon_ids = {
+            int(s.get("user_id") or 0)
+            for s in game.cure_surgeons
+            if isinstance(s, dict) and int(s.get("user_id") or 0) != primary_user_id
+        }
+        # 同場有參與問診／開檢查／處置的隊友都拿協作助攻分並記通關；實際執刀治癒者加碼 +10 執刀分！
         for uid, p in game.participants.items():
             if uid == primary_user_id:
                 continue
-            if p.questions > 0 or p.exams > 0 or p.interventions > 0 or p.chief_calls > 0:
+            if uid in cure_surgeon_ids:
+                db.record_game_result(
+                    uid,
+                    p.display_name,
+                    case_no=case.case_no,
+                    won=False,
+                    assisted=True,
+                    points=engine.SURGEON_ASSIST_POINTS,
+                    diagnosis=case.diagnosis,
+                    questions_used=game.questions_used,
+                    guesses_used=len(game.guesses),
+                )
+                surgeon_assist_mentions.append(p.mention)
+            elif p.questions > 0 or p.exams > 0 or p.interventions > 0 or p.surgeries > 0 or p.chief_calls > 0:
                 db.record_game_result(
                     uid,
                     p.display_name,
@@ -337,6 +477,42 @@ def settle_game_records(
                     guesses_used=len(game.guesses),
                 )
                 assist_mentions.append(p.mention)
+
+        # 全院「希波克拉底誓言挑戰」：必須正確診斷或對症治癒主疾病，且不可造成永久性傷害（如亂截肢／摘除健康器官）！
+        if game.clinic_mode == "normal" and game.guild_id:
+            if game.permanent_harm_reasons:
+                harm_desc = "、".join(game.permanent_harm_reasons)
+                hippocratic = db.reset_hippocratic_streak(
+                    game.guild_id,
+                    game.permanent_harm_by_id or primary_user_id,
+                    game.permanent_harm_by or primary_name,
+                    f"診療期間造成病患永久性傷害（{harm_desc}）",
+                )
+                hippocratic["event"] = "permanent_harm_reset"
+                hippocratic["harm_desc"] = harm_desc
+                hippocratic["harm_by"] = game.permanent_harm_by or primary_name
+            else:
+                hippocratic = db.increment_hippocratic_streak(
+                    game.guild_id, primary_user_id, primary_name
+                )
+                hippocratic["event"] = "increment"
+
+        # 監獄診所：服刑中的醫師成功救活受刑人可獲得減刑或提早假釋！
+        if game.clinic_mode == "prison":
+            eligible_ids = [primary_user_id] + [
+                uid
+                for uid, p in game.participants.items()
+                if uid != primary_user_id
+                and (p.questions > 0 or p.exams > 0 or p.interventions > 0 or p.chief_calls > 0)
+            ]
+            for uid in eligible_ids:
+                res = db.reduce_prison_sentence(
+                    uid, minutes_reduced=engine.PRISON_PAROLE_MINUTES_PER_SAVE
+                )
+                if res.get("was_jailed"):
+                    p_obj = game.participants.get(uid)
+                    res["mention"] = p_obj.mention if p_obj else f"<@{uid}>"
+                    parole_updates.append(res)
     elif game.status == "died":
         db.record_game_result(
             primary_user_id,
@@ -349,11 +525,28 @@ def settle_game_records(
             guesses_used=len(game.guesses),
             killed_patient=True,
         )
+        death_surgeon_ids = {
+            int(s.get("user_id") or 0)
+            for s in game.death_surgeons
+            if isinstance(s, dict) and int(s.get("user_id") or 0) != primary_user_id
+        }
+        for s in game.death_surgeons:
+            if isinstance(s, dict):
+                sid = int(s.get("user_id") or 0)
+                if sid and sid != primary_user_id:
+                    s_men = str(s.get("mention") or f"<@{sid}>")
+                    if s_men not in death_surgeon_mentions:
+                        death_surgeon_mentions.append(s_men)
         for uid, p in game.participants.items():
             if uid == primary_user_id:
                 continue
             participated = (
-                p.questions > 0 or p.exams > 0 or p.interventions > 0 or p.chief_calls > 0
+                uid in death_surgeon_ids
+                or p.questions > 0
+                or p.exams > 0
+                or p.interventions > 0
+                or p.surgeries > 0
+                or p.chief_calls > 0
             )
             db.record_game_result(
                 uid,
@@ -366,6 +559,15 @@ def settle_game_records(
                 guesses_used=len(game.guesses),
                 kill_assisted=participated,
             )
+        # 任何一位醫師把病人弄死，全院希波克拉底誓言進度立刻歸零！
+        if game.clinic_mode == "normal" and game.guild_id:
+            hippocratic = db.reset_hippocratic_streak(
+                game.guild_id,
+                primary_user_id,
+                primary_name,
+                game.death_reason or "醫療事故致死",
+            )
+            hippocratic["event"] = "reset"
     else:
         for uid, p in game.participants.items():
             db.record_game_result(
@@ -385,6 +587,10 @@ def settle_game_records(
         "rank": rank,
         "total_score": total_score,
         "assist_mentions": assist_mentions,
+        "surgeon_assist_mentions": surgeon_assist_mentions,
+        "death_surgeon_mentions": death_surgeon_mentions,
+        "hippocratic": hippocratic,
+        "parole_updates": parole_updates,
     }
 
 
@@ -397,16 +603,49 @@ def build_result_embed(
     rank: Optional[int] = None,
     total_score: Optional[int] = None,
     assist_mentions: Optional[List[str]] = None,
+    surgeon_assist_mentions: Optional[List[str]] = None,
+    death_surgeon_mentions: Optional[List[str]] = None,
+    hippocratic: Optional[Dict[str, object]] = None,
+    parole_updates: Optional[List[Dict[str, object]]] = None,
 ) -> discord.Embed:
     case = game.case
     if game.status == "won":
-        title = f"🎉 診斷正確！答案是【{case.diagnosis}】"
-        color = discord.Color.green()
+        is_cured = game.win_method == "cured"
+        is_judge = case.source == "judge"
+        title = (
+            (
+                f"👨‍⚖️💚 審判長康復出院！對症治癒【{case.diagnosis}】"
+                if is_judge
+                else f"💚 對症治癒成功！病患康復出院【{case.diagnosis}】"
+            )
+            if is_cured
+            else (
+                f"👨‍⚖️🎉 成功救治審判長！答案是【{case.diagnosis}】"
+                if is_judge
+                else f"🎉 診斷正確！答案是【{case.diagnosis}】"
+            )
+        )
+        color = discord.Color.brand_green() if is_cured else discord.Color.green()
         bonus_str = f"（{'、'.join(bonuses)}）" if bonuses else ""
+        judge_note = (
+            "\n👨‍⚖️ **審判長致謝**：「本席收回成見，這家醫院還是有仁心良醫的！」"
+            if is_judge
+            else ""
+        )
+        cure_line = (
+            f"\n💊 **治癒判定**：{game.cure_summary}"
+            if is_cured and game.cure_summary
+            else ""
+        )
         rank_line = (
             f"\n🏆 {actor_mention} 獲得 **{points}** 分{bonus_str}！"
             f"目前總分：**{total_score}** 分（排行榜第 **#{rank}** 名）"
             if actor_mention and rank is not None
+            else ""
+        )
+        surgeon_win_line = (
+            f"\n🩸 實際執刀治癒醫師（各 +{engine.SURGEON_ASSIST_POINTS} 分）：{'、'.join(surgeon_assist_mentions)}"
+            if surgeon_assist_mentions
             else ""
         )
         assist_line = (
@@ -414,28 +653,92 @@ def build_result_embed(
             if assist_mentions
             else ""
         )
+        oath_line = ""
+        if hippocratic and hippocratic.get("event") == "increment":
+            cur_s = int(hippocratic.get("current_streak") or 0)
+            best_s = int(hippocratic.get("best_streak") or 0)
+            rec_tag = " 🌟**刷新全院歷史新高！**" if hippocratic.get("is_new_record") else f"（全院最高：{best_s} 人）"
+            oath_line = f"\n🏛️ **希波克拉底誓言挑戰**：全院連續存活 **`{cur_s}`** 人！{rec_tag}"
+        elif hippocratic and hippocratic.get("event") == "permanent_harm_reset":
+            prev_s = int(hippocratic.get("previous_streak") or 0)
+            harm_desc = str(hippocratic.get("harm_desc") or "永久性傷害")
+            harm_by = str(hippocratic.get("harm_by") or "醫師")
+            oath_line = (
+                f"\n💔 **希波克拉底誓言破功！** 雖事後確診，但 **{harm_by}** 造成病患永久性傷害（`{harm_desc}`），"
+                f"違反「不傷害原則」，全院連續存活進度（原 `{prev_s}` 人）歸零！"
+            )
+
+        parole_line = ""
+        if parole_updates:
+            p_lines = []
+            for pu in parole_updates:
+                if pu.get("released"):
+                    p_lines.append(
+                        f"🕊️ {pu['mention']} 於監獄診所表現優異（累計救活 {pu['prison_saves']} 人），**提前假釋出獄，恢復一般門診執業！**"
+                    )
+                else:
+                    p_lines.append(
+                        f"⛓️ {pu['mention']} 獲得減刑 **-{pu['minutes_reduced']} 分鐘**（剩餘約 **{pu['remaining_minutes']}** 分鐘，已救活 {pu['prison_saves']} 人）"
+                    )
+            parole_line = "\n" + "\n".join(p_lines)
+
         header = (
             f"病歷號 `{case.case_no}`｜病人：**{case.name}**（{case.sex}，{case.age} 歲）\n"
             f"戰績：問診 **{game.questions_used}** 次、開立 **{len(game.ordered_exams)}** 項檢查、"
             f"診斷 **{len(game.guesses)}** 次、呼叫劉主任 **{game.hints_used}** 次"
-            f"{rank_line}{assist_line}"
+            f"{judge_note}{cure_line}{rank_line}{surgeon_win_line}{assist_line}{oath_line}{parole_line}"
         )
     elif game.status == "died":
-        title = f"💀 病患宣告不治｜原本正確診斷是【{case.diagnosis}】"
+        is_judge = case.source == "judge"
+        title = (
+            f"⚖️💀 震驚法界！審判長命喪手術台｜原本正確診斷是【{case.diagnosis}】"
+            if is_judge
+            else f"💀 病患宣告不治｜原本正確診斷是【{case.diagnosis}】"
+        )
         color = discord.Color.dark_red()
         responsible = actor_mention or game.death_by or "主治醫師"
+        co_surg = list(death_surgeon_mentions or [])
+        if not co_surg and game.death_surgeons:
+            co_surg = [
+                str(s.get("mention") or f"**{s.get('display_name')}**")
+                for s in game.death_surgeons
+                if isinstance(s, dict) and str(s.get("mention") or "") != responsible
+            ]
+        co_surg_line = (
+            f"\n🩸 **實際執刀連帶責任醫師**：{'、'.join(co_surg)}（事故共犯 +1，移送地檢署將列為**共同被告**扛連帶責任！）"
+            if co_surg
+            else ""
+        )
         witnesses = [
-            p.mention for p in game.participants.values() if p.mention != responsible
+            p.mention
+            for p in game.participants.values()
+            if p.mention != responsible and p.mention not in co_surg
         ]
         witness_line = (
             f"\n👀 **同場會診目擊團隊**：{'、'.join(witnesses)}" if witnesses else ""
         )
+        oath_reset_line = ""
+        if hippocratic and hippocratic.get("event") == "reset":
+            prev_s = int(hippocratic.get("previous_streak") or 0)
+            if prev_s > 0:
+                oath_reset_line = (
+                    f"\n💔 **希波克拉底誓言破功！** 全院連續存活 **`{prev_s}`** 人紀錄遭 {responsible} 終結，進度歸零！"
+                )
+            else:
+                oath_reset_line = "\n💔 **希波克拉底誓言挑戰**：目前全院連續存活進度維持 `0` 人。"
         header = (
             f"病歷號 `{case.case_no}`｜病人：**{case.name}**（{case.sex}，{case.age} 歲）\n"
-            f"⚰️ **主責醫師**：{responsible}（醫療事故 +1）\n"
+            f"⚰️ **主責醫師**：{responsible}（醫療事故 +1）{co_surg_line}\n"
             f"🪦 **死亡原因**：{game.death_reason or '執行不當處置／手術併發致命後果'}\n"
-            f"⚖️ **後果**：病人直到最後一刻依然無條件相信醫師的專業……本場看診以醫療事故失敗作收。"
-            f"{witness_line}"
+            f"⚖️ **後果**：病人直到最後一刻依然無條件相信醫師的專業……本場看診以醫療事故失敗作收，可點擊下方按鈕移送**法醫室驗屍**或**地檢署起訴開庭**！"
+            f"{witness_line}{oath_reset_line}"
+        )
+    elif game.status == "discharged":
+        title = f"🚪 病患已出院離院｜正確答案是【{case.diagnosis}】"
+        color = discord.Color.dark_grey()
+        header = (
+            f"病歷號 `{case.case_no}`｜病人：**{case.name}**（{case.sex}，{case.age} 歲）\n"
+            f"病患已依醫囑辦理出院／返家，本場未確診或治癒（**趕回家不算得分，希波克拉底誓言不加分**）。"
         )
     elif game.status == "lost":
         title = f"😔 診斷次數用盡｜正確答案是【{case.diagnosis}】"
@@ -595,7 +898,10 @@ def build_help_embed() -> discord.Embed:
             f"• 最多下診斷 **{engine.MAX_GUESSES}** 次，支援中文正式病名、俗稱與英文縮寫；**在頻道直接打出正確病名也會立即確診過關**（免按「下診斷」按鈕）。\n"
             f"• 卡關時可按「📞 打給劉主任」求救（最多 **{engine.MAX_HINTS}** 次）。\n"
             "• 遊戲進行中 **@標記機器人**（或直接回覆機器人訊息）即可問診、開檢查（如 `@機器人 血液常規、胸部X光`、`@機器人 肝臟病理切片`）或打出正確病名通關。\n"
-            "• **無條件信任＆手術後果**：病人會無條件相信你的每一句醫囑！@機器人下令或點「🔪 手術／處置」開刀、截肢、用藥或處置都會立刻執行，**醫生須承擔真實後果，把病人治死就直接結案！**\n"
+            "• **對症治癒也算過關**：除了下診斷猜對病名外，若針對本次真實主疾病下達正確的根治手術、特效藥或決定性治療方案成功治癒病患，也會直接過關！⚠️ 僅限對症治癒本次主疾病，單純止痛退燒或「趕回家」絕不算過關。\n"
+            "• **無條件信任＆醫療糾紛模擬器**：病人會無條件相信你的每一句醫囑！把病人治死會立刻結案，死亡卡片下方可直接點擊「⚖️ 移送地檢署（醫療糾紛）」（或輸入 `/court`），由 AI 檢察官調閱完整問診紀錄審查起訴並開庭宣讀證據；主治醫師可自辯，其他玩家可親自擔任**檢察官**、**辯護律師**或**證人**交鋒，最後由 AI 法官判決無罪、罰款、吊銷執照（可用 `/license_exam` 補考復照）或入獄（入獄期間僅能參與 `/prison_clinic` 監獄診所減刑出獄）！\n"
+            "• **🩸 揪人動刀＆連帶責任**：除了自己開刀外，可直接 `@機器人 @某人 幫他切盲腸` 或點「🩸 揪人動刀」按鈕邀請 1–4 位隊友擔任實際執刀醫師（**需被 tag 醫師按下「✅ 同意接刀」才會動刀！**）。治癒成功執刀醫師可獲 **+10 執刀分**；但若把病人治死，**同意動刀的人也會列為醫療糾紛共同被告，在法庭上連帶分攤 50% 罰款／吊照／刑期！**\n"
+            "• **🏛️ 希波克拉底誓言挑戰（`/hippocratic`）**：全院共同累積連續存活人數，必須正確診斷或對症治癒主疾病才能 +1（趕回家不算），任何一位醫師弄死病人或造成永久性傷害就全院歸零！\n"
             "• 頻道內未 @機器人的一般聊天討論不會觸發病人，不用再加 `//`！\n"
             "• **多人會診協作**：全頻道成員可共同問診、開檢查、手術、發起「🗳️ 會診投票」討論下一步！病人會認得不同醫師的名字；確診過關時，所有參與的協作隊友都可獲得 **+5 助攻分**並同步解鎖該病歷通關；把病人治死的醫師則會被記上一筆 💀 醫療事故！"
         ),
@@ -613,10 +919,12 @@ def build_help_embed() -> discord.Embed:
     embed.add_field(
         name="📋 相關指令",
         value=(
-            "`/guess_disease` 開始看診（可選模式、科別、難度或指定病歷號）\n"
-            "`/disease_cases` 查看候診區固定病歷清單與個人通關進度\n"
-            "`/disease_rank` 查看猜病醫師排行榜\n"
-            "`/disease_credits` 查看影像來源、公開資料集與授權清單\n"
+            "`/guess_disease` 開始一般門診／急診看診\n"
+            "`/prison_clinic` 進入監獄診所（入獄醫師專屬服刑減刑診間，一般醫師亦可支援）\n"
+            "`/court` / `/court_cases` 開啟醫療糾紛法庭、宣讀證據與查看卷宗\n"
+            "`/hippocratic` 查看全院「希波克拉底誓言挑戰」連勝紀錄與服刑／吊照名單\n"
+            "`/license_exam` 醫師執照遭吊銷時參加衛福部復照補考\n"
+            "`/disease_rank` / `/kda_rank` 查看名醫排行與死神 KDA 榜\n"
             "`/cancel_disease` 結束當前頻道的看診並公布答案"
         ),
         inline=False,
@@ -678,6 +986,12 @@ class DiagnosisModal(discord.ui.Modal):
         if self.game.status != "playing":
             await interaction.response.send_message("這場看診已經結束了。", ephemeral=True)
             return
+        blocked = format_sanction_block_message(
+            interaction.user.id, clinic_mode=self.game.clinic_mode
+        )
+        if blocked:
+            await interaction.response.send_message(blocked, ephemeral=True)
+            return
 
         await interaction.response.defer()
         async with self.game.lock:
@@ -724,6 +1038,8 @@ class DiagnosisModal(discord.ui.Modal):
                     rank=settled["rank"],  # type: ignore[arg-type]
                     total_score=settled["total_score"],  # type: ignore[arg-type]
                     assist_mentions=list(settled["assist_mentions"]),
+                    hippocratic=settled.get("hippocratic"),  # type: ignore[arg-type]
+                    parole_updates=settled.get("parole_updates"),  # type: ignore[arg-type]
                 )
                 await interaction.followup.send(embed=result_embed)
             else:
@@ -1015,16 +1331,329 @@ class ExamOrderView(discord.ui.View):
         await self._run_order_and_send(interaction, chosen)
 
 
+async def execute_intervention_turn(
+    channel: Optional[discord.abc.Messageable],
+    game: engine.DiseaseGame,
+    active_games: Dict[int, engine.DiseaseGame],
+    *,
+    guild_id: int,
+    orderer_id: int,
+    orderer_name: str,
+    orderer_mention: str,
+    order_text: str,
+    surgeons: List[Dict[str, object]],
+    send_fn: Callable[..., Awaitable[object]],
+) -> None:
+    """統一執行手術／處置醫囑並結算死亡、治癒、出院或繼續看診。"""
+    async with game.lock:
+        if game.status != "playing":
+            return
+        try:
+            async with LocalLLMProgress(channel=channel, label="手術室執行醫囑評估中"):
+                turn = await engine.perform_intervention(
+                    game,
+                    order_text,
+                    orderer_name,
+                    surgeons=surgeons,
+                )
+        except llm.LLMError as err:
+            if channel is not None:
+                await channel.send(f"❌ 執行手術失敗：{err}")
+            return
+
+        game.record_participant(
+            orderer_id,
+            orderer_name,
+            orderer_mention,
+            interventions=1,
+        )
+        for s in turn.surgeons:
+            sid = int(s.get("user_id") or 0)
+            if sid and sid != orderer_id:
+                game.record_participant(
+                    sid,
+                    str(s.get("display_name") or "執刀醫師"),
+                    str(s.get("mention") or f"<@{sid}>"),
+                    surgeries=1,
+                )
+
+        reply_embed = build_patient_reply_embed(
+            game,
+            orderer_name,
+            order_text,
+            turn,
+            is_intervention=True,
+        )
+
+        if turn.died:
+            active_games.pop(game.channel_id, None)
+            settled = settle_game_records(
+                game,
+                primary_user_id=orderer_id,
+                primary_name=orderer_name,
+                primary_mention=orderer_mention,
+            )
+            death_embed = build_result_embed(
+                game,
+                actor_mention=orderer_mention,
+                death_surgeon_mentions=list(settled["death_surgeon_mentions"]),
+                hippocratic=settled.get("hippocratic"),  # type: ignore[arg-type]
+            )
+            eff_guild = guild_id or game.guild_id or 0
+            transfer_view = build_death_transfer_view(
+                game,
+                eff_guild,
+                orderer_id,
+                orderer_name,
+            )
+            if transfer_view is not None:
+                await send_fn(embeds=[reply_embed, death_embed], view=transfer_view)
+            else:
+                await send_fn(embeds=[reply_embed, death_embed])
+            schedule_death_notify(channel, game, eff_guild, orderer_id, orderer_name)
+        elif turn.cured:
+            active_games.pop(game.channel_id, None)
+            settled = settle_game_records(
+                game,
+                primary_user_id=orderer_id,
+                primary_name=orderer_name,
+                primary_mention=orderer_mention,
+            )
+            result_embed = build_result_embed(
+                game,
+                actor_mention=orderer_mention,
+                points=int(settled["points"]),
+                bonuses=list(settled["bonuses"]),
+                rank=settled["rank"],  # type: ignore[arg-type]
+                total_score=settled["total_score"],  # type: ignore[arg-type]
+                assist_mentions=list(settled["assist_mentions"]),
+                surgeon_assist_mentions=list(settled["surgeon_assist_mentions"]),
+                hippocratic=settled.get("hippocratic"),  # type: ignore[arg-type]
+                parole_updates=settled.get("parole_updates"),  # type: ignore[arg-type]
+            )
+            await send_fn(embeds=[reply_embed, result_embed])
+        elif turn.discharged:
+            active_games.pop(game.channel_id, None)
+            settle_game_records(
+                game,
+                primary_user_id=orderer_id,
+                primary_name=orderer_name,
+                primary_mention=orderer_mention,
+            )
+            result_embed = build_result_embed(game, actor_mention=orderer_mention)
+            await send_fn(embeds=[reply_embed, result_embed])
+        else:
+            if game.permanent_harm_reasons and not game.permanent_harm_by_id:
+                game.permanent_harm_by_id = orderer_id
+            await send_fn(embed=reply_embed)
+
+        await refresh_chart_message(channel, game)
+
+
+class SurgeryConsentView(discord.ui.View):
+    """被 tag 執刀同意書：被點名的醫師必須按「✅ 同意接刀」才會進手術室並分擔責任！"""
+
+    def __init__(
+        self,
+        game: engine.DiseaseGame,
+        active_games: Dict[int, engine.DiseaseGame],
+        *,
+        guild_id: int,
+        orderer_id: int,
+        orderer_name: str,
+        orderer_mention: str,
+        order_text: str,
+        surgeons: List[Dict[str, object]],
+    ) -> None:
+        super().__init__(timeout=120)
+        self.game = game
+        self.active_games = active_games
+        self.guild_id = guild_id
+        self.orderer_id = orderer_id
+        self.orderer_name = orderer_name
+        self.orderer_mention = orderer_mention
+        self.order_text = order_text
+        self.surgeons = [dict(s) for s in surgeons]
+        # user_id -> "pending" | "accepted" | "declined"
+        self.responses: Dict[int, str] = {int(s["user_id"]): "pending" for s in self.surgeons}
+        self.resolved = False
+        self._sync_buttons()
+
+    def _accepted_surgeons(self) -> List[Dict[str, object]]:
+        return [s for s in self.surgeons if self.responses.get(int(s["user_id"])) == "accepted"]
+
+    def _pending_ids(self) -> List[int]:
+        return [uid for uid, st in self.responses.items() if st == "pending"]
+
+    def _sync_buttons(self) -> None:
+        has_accepted = bool(self._accepted_surgeons())
+        for child in self.children:
+            if isinstance(child, discord.ui.Button):
+                if self.resolved:
+                    child.disabled = True
+                elif child.custom_id == "surgery:start_now":
+                    child.disabled = not has_accepted
+
+    def build_embed(self, status_note: str = "") -> discord.Embed:
+        status_icons = {"pending": "⏳ 等待同意", "accepted": "✅ 已同意接刀", "declined": "❌ 拒絕背鍋"}
+        lines = [
+            f"• {s['mention']} — {status_icons.get(self.responses.get(int(s['user_id']), 'pending'), '⏳')}"
+            for s in self.surgeons
+        ]
+        if self.resolved:
+            color = discord.Color.green() if self._accepted_surgeons() else discord.Color.dark_grey()
+        else:
+            color = discord.Color.orange()
+        embed = discord.Embed(
+            title="🩸 手術執刀同意書（需被點名醫師同意！）",
+            description=(
+                f"👨‍⚕️ **主責下令醫師**：{self.orderer_mention}\n"
+                f"🔪 **擬執行手術／處置**：**「{self.order_text}」**\n"
+                f"🏥 **對象病患**：{self.game.case.name}（病歷 `{self.game.case.case_no}`）\n\n"
+                "**被點名執刀醫師簽署狀態**：\n" + "\n".join(lines)
+            ),
+            color=color,
+        )
+        embed.add_field(
+            name="⚖️ 執刀權利與連帶責任告知",
+            value=(
+                f"• 成功對症治癒：執刀醫師獲 **+{engine.SURGEON_ASSIST_POINTS} 執刀分**！\n"
+                "• 醫死病患／出事：執刀醫師列為**醫療糾紛共同被告**，連帶分攤 **50% 罰款／吊照／刑期**！"
+            ),
+            inline=False,
+        )
+        embed.set_footer(
+            text=status_note or "請被點名醫師於 2 分鐘內點擊「✅ 同意接刀」或「❌ 拒絕背鍋」！"
+        )
+        return embed
+
+    async def _execute_with_accepted(self, interaction: discord.Interaction, note: str) -> None:
+        self.resolved = True
+        self._sync_buttons()
+        accepted = self._accepted_surgeons()
+        await interaction.response.edit_message(embed=self.build_embed(note), view=self)
+        if interaction.channel is None or self.game.status != "playing":
+            return
+        await execute_intervention_turn(
+            interaction.channel,
+            self.game,
+            self.active_games,
+            guild_id=self.guild_id,
+            orderer_id=self.orderer_id,
+            orderer_name=self.orderer_name,
+            orderer_mention=self.orderer_mention,
+            order_text=self.order_text,
+            surgeons=accepted,
+            send_fn=interaction.channel.send,
+        )
+
+    @discord.ui.button(label="同意接刀", emoji="✅", style=discord.ButtonStyle.success, custom_id="surgery:accept", row=0)
+    async def accept_btn(self, button: discord.ui.Button, interaction: discord.Interaction) -> None:
+        if self.resolved:
+            await interaction.response.send_message("這份執刀同意書已經處理完畢囉！", ephemeral=True)
+            return
+        if self.game.status != "playing":
+            self.resolved = True
+            self._sync_buttons()
+            await interaction.response.edit_message(embed=self.build_embed("本場看診已經結束。"), view=self)
+            return
+        uid = interaction.user.id
+        if uid not in self.responses:
+            await interaction.response.send_message("你不是這場手術被點名的執刀醫師喔！", ephemeral=True)
+            return
+        blocked = format_sanction_block_message(uid, clinic_mode=self.game.clinic_mode)
+        if blocked:
+            await interaction.response.send_message(blocked, ephemeral=True)
+            return
+
+        self.responses[uid] = "accepted"
+        if not self._pending_ids():
+            await self._execute_with_accepted(interaction, "✅ 執刀醫師皆已簽署同意，立刻推進手術室開刀！")
+        else:
+            self._sync_buttons()
+            await interaction.response.edit_message(
+                embed=self.build_embed(f"✅ {interaction.user.display_name} 已同意接刀！等待其他醫師或由下令者點「立即開刀」。"),
+                view=self,
+            )
+
+    @discord.ui.button(label="拒絕背鍋", emoji="❌", style=discord.ButtonStyle.danger, custom_id="surgery:decline", row=0)
+    async def decline_btn(self, button: discord.ui.Button, interaction: discord.Interaction) -> None:
+        if self.resolved:
+            await interaction.response.send_message("這份執刀同意書已經處理完畢囉！", ephemeral=True)
+            return
+        uid = interaction.user.id
+        if uid not in self.responses:
+            await interaction.response.send_message("你不是這場手術被點名的執刀醫師喔！", ephemeral=True)
+            return
+
+        self.responses[uid] = "declined"
+        if not self._pending_ids():
+            if self._accepted_surgeons():
+                await self._execute_with_accepted(
+                    interaction,
+                    f"🩸 部分醫師拒絕，改由已同意的執刀醫師執行手術！",
+                )
+            else:
+                self.resolved = True
+                self._sync_buttons()
+                await interaction.response.edit_message(
+                    embed=self.build_embed("❌ 所有被點名醫師皆拒絕背鍋！本次揪人動刀已取消。"),
+                    view=self,
+                )
+        else:
+            self._sync_buttons()
+            await interaction.response.edit_message(
+                embed=self.build_embed(f"❌ {interaction.user.display_name} 拒絕接刀！等待其餘醫師回應…"),
+                view=self,
+            )
+
+    @discord.ui.button(label="立即開刀（由已同意者執刀）", emoji="🔪", style=discord.ButtonStyle.primary, custom_id="surgery:start_now", row=0)
+    async def start_now_btn(self, button: discord.ui.Button, interaction: discord.Interaction) -> None:
+        if self.resolved:
+            await interaction.response.send_message("這份執刀同意書已經處理完畢囉！", ephemeral=True)
+            return
+        if interaction.user.id != self.orderer_id:
+            await interaction.response.send_message("只有發起手術的主責醫師可以提前開刀喔！", ephemeral=True)
+            return
+        if not self._accepted_surgeons():
+            await interaction.response.send_message("目前還沒有任何被點名醫師同意接刀喔！", ephemeral=True)
+            return
+        await self._execute_with_accepted(interaction, "🔪 主責醫師決定不再等待，由已同意執刀者立刻動刀！")
+
+    @discord.ui.button(label="取消手術", emoji="🚫", style=discord.ButtonStyle.secondary, custom_id="surgery:cancel", row=0)
+    async def cancel_btn(self, button: discord.ui.Button, interaction: discord.Interaction) -> None:
+        if self.resolved:
+            await interaction.response.send_message("這份執刀同意書已經處理完畢囉！", ephemeral=True)
+            return
+        if interaction.user.id != self.orderer_id:
+            await interaction.response.send_message("只有發起手術的主責醫師可以取消喔！", ephemeral=True)
+            return
+        self.resolved = True
+        self._sync_buttons()
+        await interaction.response.edit_message(
+            embed=self.build_embed(f"🚫 {self.orderer_name} 已自行取消本次揪人動刀。"),
+            view=self,
+        )
+
+
 class InterventionModal(discord.ui.Modal):
-    """直接對病人下達手術、用藥或其他處置醫囑（病人無條件照做，醫師承擔後果）。"""
+    """直接對病人下達手術、用藥或其他處置醫囑（有指定執刀醫師時先送出同意書，需被點名者同意才開刀）。"""
 
     def __init__(
         self,
         game: engine.DiseaseGame,
         active_games: Dict[int, engine.DiseaseGame],
         on_update_panel: Callable[[discord.Interaction, engine.DiseaseGame], object],
+        *,
+        surgeons: Optional[List[Dict[str, object]]] = None,
     ) -> None:
-        super().__init__(title="執行手術／處置醫囑")
+        self.surgeons = list(surgeons or [])
+        if self.surgeons:
+            s_names = "、".join(str(s["display_name"]) for s in self.surgeons)
+            title = f"揪人動刀（邀請：{s_names}）"[:45]
+        else:
+            title = "執行手術／處置醫囑"
+        super().__init__(title=title)
         self.game = game
         self.active_games = active_games
         self.on_update_panel = on_update_panel
@@ -1043,63 +1672,106 @@ class InterventionModal(discord.ui.Modal):
         if self.game.status != "playing":
             await interaction.response.send_message("這場看診已經結束了。", ephemeral=True)
             return
+        blocked = format_sanction_block_message(
+            interaction.user.id, clinic_mode=self.game.clinic_mode
+        )
+        if blocked:
+            await interaction.response.send_message(blocked, ephemeral=True)
+            return
+
+        # 若有指定其他執刀醫師，先在頻道發送「執刀同意書」，需對方按「✅ 同意接刀」才開刀！
+        if self.surgeons:
+            consent_view = SurgeryConsentView(
+                self.game,
+                self.active_games,
+                guild_id=interaction.guild_id or self.game.guild_id or 0,
+                orderer_id=interaction.user.id,
+                orderer_name=interaction.user.display_name,
+                orderer_mention=interaction.user.mention,
+                order_text=order_text,
+                surgeons=self.surgeons,
+            )
+            ping_str = " ".join(str(s["mention"]) for s in self.surgeons)
+            await interaction.response.send_message(
+                content=f"🩸 {ping_str}，{interaction.user.mention} 邀請你幫忙執刀「**{order_text}**」！要接刀嗎？",
+                embed=consent_view.build_embed(),
+                view=consent_view,
+            )
+            return
 
         await interaction.response.defer()
-        async with self.game.lock:
-            if self.game.status != "playing":
-                await interaction.followup.send("這場看診剛剛已經結束了。", ephemeral=True)
-                return
-            try:
-                async with LocalLLMProgress(channel=interaction.channel, label="執行手術／處置評估中"):
-                    turn = await engine.perform_intervention(
-                        self.game, order_text, interaction.user.display_name
-                    )
-            except llm.LLMError as err:
-                await interaction.followup.send(f"❌ {err}", ephemeral=True)
-                return
+        await execute_intervention_turn(
+            interaction.channel,
+            self.game,
+            self.active_games,
+            guild_id=interaction.guild_id or self.game.guild_id or 0,
+            orderer_id=interaction.user.id,
+            orderer_name=interaction.user.display_name,
+            orderer_mention=interaction.user.mention,
+            order_text=order_text,
+            surgeons=[],
+            send_fn=interaction.followup.send,
+        )
 
-            self.game.record_participant(
-                interaction.user.id,
-                interaction.user.display_name,
-                interaction.user.mention,
-                interventions=1,
+
+class SurgeryTeamView(discord.ui.View):
+    """挑選 1–4 位要一起動刀／指派執刀的醫師，選完立刻彈出手術醫囑視窗！"""
+
+    def __init__(
+        self,
+        game: engine.DiseaseGame,
+        active_games: Dict[int, engine.DiseaseGame],
+        on_update_panel: Callable[[discord.Interaction, engine.DiseaseGame], object],
+    ) -> None:
+        super().__init__(timeout=120)
+        self.game = game
+        self.active_games = active_games
+        self.on_update_panel = on_update_panel
+
+    @discord.ui.user_select(
+        placeholder="選擇 1–4 位要指派執刀／協同動刀的醫師（機器人會自動忽略）…",
+        min_values=1,
+        max_values=4,
+    )
+    async def pick_surgeons(
+        self, select: discord.ui.Select, interaction: discord.Interaction
+    ) -> None:
+        if self.game.status != "playing":
+            await interaction.response.send_message("這場看診已經結束了。", ephemeral=True)
+            return
+        picked: List[Dict[str, object]] = []
+        skipped_sanctioned: List[str] = []
+        for member in select.values:
+            if getattr(member, "bot", False):
+                continue
+            if member.id == interaction.user.id:
+                continue
+            if format_sanction_block_message(member.id, clinic_mode=self.game.clinic_mode):
+                skipped_sanctioned.append(member.display_name)
+                continue
+            picked.append(
+                {
+                    "user_id": member.id,
+                    "display_name": member.display_name,
+                    "mention": member.mention,
+                }
             )
-            reply_embed = build_patient_reply_embed(
-                self.game,
-                interaction.user.display_name,
-                order_text,
-                turn,
-                is_intervention=True,
+        if not picked:
+            extra = (
+                f"（{'、'.join(skipped_sanctioned)} 目前入獄服刑或遭吊銷執照中，無法在此診間動刀！）"
+                if skipped_sanctioned
+                else "（請選擇至少一位非機器人且非本人的隊友，或直接按「🔪 手術／處置」獨自操刀！）"
             )
+            await interaction.response.send_message(f"⚠️ 沒有可指派的執刀醫師！{extra}", ephemeral=True)
+            return
 
-            if turn.died:
-                self.active_games.pop(self.game.channel_id, None)
-                settle_game_records(
-                    self.game,
-                    primary_user_id=interaction.user.id,
-                    primary_name=interaction.user.display_name,
-                    primary_mention=interaction.user.mention,
-                )
-                death_embed = build_result_embed(
-                    self.game,
-                    actor_mention=interaction.user.mention,
-                )
-                transfer_view = build_death_transfer_view(
-                    self.game,
-                    interaction.guild_id or 0,
-                    interaction.user.id,
-                    interaction.user.display_name,
-                )
-                if transfer_view is not None:
-                    await interaction.followup.send(
-                        embeds=[reply_embed, death_embed], view=transfer_view
-                    )
-                else:
-                    await interaction.followup.send(embeds=[reply_embed, death_embed])
-            else:
-                await interaction.followup.send(embed=reply_embed)
-
-            await self.on_update_panel(interaction, self.game)
+        modal = InterventionModal(
+            self.game,
+            self.active_games,
+            self.on_update_panel,
+            surgeons=picked,
+        )
+        await interaction.response.send_modal(modal)
 
 
 class GiveUpConfirmView(discord.ui.View):
@@ -1329,6 +2001,12 @@ class ClinicControlView(discord.ui.View):
         if self.game.status != "playing":
             await interaction.response.send_message("這場看診已經結束了。", ephemeral=True)
             return
+        blocked = format_sanction_block_message(
+            interaction.user.id, clinic_mode=self.game.clinic_mode
+        )
+        if blocked:
+            await interaction.response.send_message(blocked, ephemeral=True)
+            return
         view = ExamOrderView(self.game, self.refresh_panel)
         await interaction.response.send_message(
             f"🧪 請選擇分類並挑選最多 {exams.MAX_EXAMS_PER_ORDER} 項檢查（開檢查不扣問診次數）：",
@@ -1341,6 +2019,12 @@ class ClinicControlView(discord.ui.View):
         if self.game.status != "playing":
             await interaction.response.send_message("這場看診已經結束了。", ephemeral=True)
             return
+        blocked = format_sanction_block_message(
+            interaction.user.id, clinic_mode=self.game.clinic_mode
+        )
+        if blocked:
+            await interaction.response.send_message(blocked, ephemeral=True)
+            return
         modal = DiagnosisModal(self.game, self.active_games, self.refresh_panel)
         await interaction.response.send_modal(modal)
 
@@ -1348,6 +2032,12 @@ class ClinicControlView(discord.ui.View):
     async def chief_btn(self, button: discord.ui.Button, interaction: discord.Interaction) -> None:
         if self.game.status != "playing":
             await interaction.response.send_message("這場看診已經結束了。", ephemeral=True)
+            return
+        blocked = format_sanction_block_message(
+            interaction.user.id, clinic_mode=self.game.clinic_mode
+        )
+        if blocked:
+            await interaction.response.send_message(blocked, ephemeral=True)
             return
         if self.game.hints_left <= 0:
             await interaction.response.send_message("劉主任已經把能給的提示都說完囉！", ephemeral=True)
@@ -1416,8 +2106,33 @@ class ClinicControlView(discord.ui.View):
         if self.game.status != "playing":
             await interaction.response.send_message("這場看診已經結束了。", ephemeral=True)
             return
+        blocked = format_sanction_block_message(
+            interaction.user.id, clinic_mode=self.game.clinic_mode
+        )
+        if blocked:
+            await interaction.response.send_message(blocked, ephemeral=True)
+            return
         modal = InterventionModal(self.game, self.active_games, self.refresh_panel)
         await interaction.response.send_modal(modal)
+
+    @discord.ui.button(label="揪人動刀", emoji="🩸", style=discord.ButtonStyle.danger, custom_id="caibing:team_surgery", row=1)
+    async def team_surgery_btn(self, button: discord.ui.Button, interaction: discord.Interaction) -> None:
+        if self.game.status != "playing":
+            await interaction.response.send_message("這場看診已經結束了。", ephemeral=True)
+            return
+        blocked = format_sanction_block_message(
+            interaction.user.id, clinic_mode=self.game.clinic_mode
+        )
+        if blocked:
+            await interaction.response.send_message(blocked, ephemeral=True)
+            return
+        view = SurgeryTeamView(self.game, self.active_games, self.refresh_panel)
+        await interaction.response.send_message(
+            "🩸 請挑選要指派執刀或一起動刀的醫師（也可直接 `@機器人 @人名 切盲腸`）：\n"
+            "⚠️ 提醒：治癒成功執刀者拿 **+10 分**；但若把病人治死，**動刀的人也會列為醫療糾紛共同被告扛連帶責任！**",
+            view=view,
+            ephemeral=True,
+        )
 
     @discord.ui.button(label="會診投票", emoji="🗳️", style=discord.ButtonStyle.secondary, custom_id="caibing:vote", row=1)
     async def vote_btn(self, button: discord.ui.Button, interaction: discord.Interaction) -> None:
@@ -1446,3 +2161,147 @@ async def refresh_chart_message(
         )
     except discord.HTTPException:
         pass
+
+
+def build_hippocratic_embed(guild_id: int, guild_name: str = "本院") -> discord.Embed:
+    """建構全院「🏛️ 希波克拉底誓言挑戰」與醫師處分現況 Embed。"""
+    oath = db.get_hippocratic_streak(guild_id)
+    cur = int(oath.get("current_streak") or 0)
+    best = int(oath.get("best_streak") or 0)
+    last_doc = str(oath.get("last_doctor_name") or "")
+    breaker = str(oath.get("last_breaker_name") or "")
+    broken_streak = int(oath.get("last_broken_streak") or 0)
+    broken_reason = str(oath.get("last_broken_reason") or "")
+
+    color = discord.Color.gold() if cur >= 5 else (discord.Color.teal() if cur > 0 else discord.Color.dark_grey())
+    embed = discord.Embed(
+        title=f"🏛️ 希波克拉底誓言挑戰｜{guild_name}",
+        description=(
+            "全院共同累積連續存活人數！\n"
+            "• **+1 條件**：於一般門診正確診斷或對症治癒本次主疾病（趕回家不算、放棄／猜錯用盡不加分）。\n"
+            "• **歸零條件**：只要院內**任何一位醫師把病人弄死**，全院連續存活進度立刻歸零！"
+        ),
+        color=color,
+    )
+    embed.add_field(
+        name="📈 當前全院連續存活",
+        value=f"**`{cur}` 人**" + (f"（最新守護者：**{last_doc}**）" if cur > 0 and last_doc else ""),
+        inline=True,
+    )
+    embed.add_field(
+        name="🏆 全院歷史最高紀錄",
+        value=f"**`{best}` 人**",
+        inline=True,
+    )
+
+    if breaker:
+        shame = (
+            f"💀 **{breaker}** 終結了全院 `{broken_streak}` 連勝紀錄\n"
+            f"🪦 死因：{broken_reason or '醫療事故致死'}"
+            if broken_streak > 0
+            else f"💀 **{breaker}**（近期醫療事故：{broken_reason or '病患不治'}）"
+        )
+        embed.add_field(name="🚨 誓言破功警示板", value=shame[:1000], inline=False)
+
+    sanctions = db.list_active_sanctions(limit=10)
+    if sanctions:
+        s_lines = []
+        for s in sanctions:
+            icon = "⛓️ 服刑中（限監獄診所）" if s["status"] == "jailed" else "🚫 吊銷執照中"
+            s_lines.append(
+                f"• **{s['username']}** — {icon}｜剩餘約 `{s['remaining_minutes']}` 分鐘（案號 `C{s['case_id']}`）"
+            )
+        embed.add_field(
+            name="⚖️ 目前受處分醫師名單",
+            value="\n".join(s_lines)[:1000],
+            inline=False,
+        )
+    else:
+        embed.add_field(
+            name="⚖️ 目前受處分醫師名單",
+            value="✨ 本院目前無醫師入獄或遭吊銷執照，醫德一片祥和！",
+            inline=False,
+        )
+    embed.set_footer(text="輸入 /guess_disease 守護連勝｜入獄醫師請前往 /prison_clinic｜吊照請用 /license_exam")
+    return embed
+
+
+class _LicenseOptionButton(discord.ui.Button):
+    def __init__(self, idx: int, label_text: str) -> None:
+        letters = ["🇦", "🇧", "🇨", "🇩"]
+        super().__init__(
+            label=f"{chr(65 + idx)}. {label_text[:72]}",
+            emoji=letters[idx],
+            style=discord.ButtonStyle.primary,
+            row=idx // 2,
+        )
+        self.opt_idx = idx
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        view: LicenseExamView = self.view  # type: ignore[assignment]
+        await view.answer(interaction, self.opt_idx)
+
+
+class LicenseExamView(discord.ui.View):
+    """衛福部醫師執照復照補考（4 選 1 互動測驗）。"""
+
+    def __init__(self, target_user_id: int, question_data: Dict[str, object]) -> None:
+        super().__init__(timeout=180)
+        self.target_user_id = int(target_user_id)
+        self.question_data = question_data
+        self.answered = False
+        options = list(question_data.get("options") or [])
+        for idx, opt in enumerate(options[:4]):
+            self.add_item(_LicenseOptionButton(idx, str(opt)))
+
+    def build_embed(self) -> discord.Embed:
+        options = list(self.question_data.get("options") or [])
+        opt_lines = [f"**{chr(65 + i)}.** {opt}" for i, opt in enumerate(options[:4])]
+        embed = discord.Embed(
+            title="📋 衛福部醫師執照復照補考",
+            description=f"**考題**：\n{self.question_data.get('question', '')}\n\n" + "\n".join(opt_lines),
+            color=discord.Color.blue(),
+        )
+        embed.set_footer(text="答對即可立即恢復醫師執照！答錯須冷卻 2 分鐘後重考。")
+        return embed
+
+    async def answer(self, interaction: discord.Interaction, chosen_idx: int) -> None:
+        if interaction.user.id != self.target_user_id:
+            await interaction.response.send_message("這份考卷不是你的喔！請自己輸入 `/license_exam`。", ephemeral=True)
+            return
+        if self.answered:
+            await interaction.response.send_message("這份考卷已經交卷囉！", ephemeral=True)
+            return
+        self.answered = True
+        for child in self.children:
+            if isinstance(child, discord.ui.Button):
+                child.disabled = True
+
+        ans_idx = int(self.question_data.get("answer_idx", 0))
+        explanation = str(self.question_data.get("explanation") or "")
+        options = list(self.question_data.get("options") or [])
+        correct_str = f"{chr(65 + ans_idx)}. {options[ans_idx]}" if 0 <= ans_idx < len(options) else ""
+
+        if chosen_idx == ans_idx:
+            db.restore_doctor_license(interaction.user.id)
+            embed = discord.Embed(
+                title="🎉 復照補考及格！醫師執照已立即恢復！",
+                description=(
+                    f"✅ 你的答案 `{chr(65 + chosen_idx)}` 完全正確！\n"
+                    f"📖 **解析**：{explanation}\n\n"
+                    "🩺 你現在可以重新使用 `/guess_disease` 執業看診了，這次千萬別再亂開刀囉！"
+                ),
+                color=discord.Color.green(),
+            )
+        else:
+            db.record_license_exam_fail(interaction.user.id)
+            embed = discord.Embed(
+                title="❌ 補考不及格！請重新研讀醫學倫理！",
+                description=(
+                    f"你選了 `{chr(65 + chosen_idx)}`，正確答案是：**{correct_str}**\n"
+                    f"📖 **解析**：{explanation}\n\n"
+                    "⏳ 請冷卻 **2 分鐘** 後再次輸入 `/license_exam` 重考，或等待吊銷期滿自動復照。"
+                ),
+                color=discord.Color.red(),
+            )
+        await interaction.response.edit_message(embed=embed, view=self)

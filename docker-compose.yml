@@ -30,9 +30,9 @@ services:
       CLOUDFLARE_MODELS: ${CLOUDFLARE_MODELS:-@cf/meta/llama-3.3-70b-instruct-fp8-fast,@cf/meta/llama-3.1-8b-instruct-fast}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENROUTER_MODELS: ${OPENROUTER_MODELS:-openrouter/free}
-      OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
-      OPENCODE_BASE_URL: ${OPENCODE_BASE_URL:-https://opencode.ai/inference/openai/v1}
-      OPENCODE_MODELS: ${OPENCODE_MODELS:-deepseek-v4.1-flash-free,nemotron-3.5-lightning-free,flint-v1.1-free}
+      CEREBRAS_API_KEY: ${CEREBRAS_API_KEY:-}
+      CEREBRAS_BASE_URL: ${CEREBRAS_BASE_URL:-https://api.cerebras.ai/v1}
+      CEREBRAS_MODELS: ${CEREBRAS_MODELS:-qwen-3.8-27b,gpt-oss-120b}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://openrouter.ai/api/v1}
       OPENAI_FALLBACK_MODEL: ${OPENAI_FALLBACK_MODEL:-}

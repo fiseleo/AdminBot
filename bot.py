@@ -26,6 +26,9 @@ from caibing import exams as caibing_exams
 from caibing import llm as caibing_llm
 from caibing.progress import LocalLLMProgress
 from caibing import ui as caibing_ui
+from court import db as court_db
+from court import engine as court_engine
+from court import ui as court_ui
 from forensic import cases as forensic_cases
 from forensic import db as forensic_db
 from forensic import engine as forensic_engine
@@ -63,6 +66,8 @@ active_games = {}
 active_disease_games: dict[int, caibing_engine.DiseaseGame] = {}
 # 儲存法醫驗屍／法醫海龜湯遊戲狀態 {channel_id: ForensicGame}
 active_forensic_games: dict[int, forensic_engine.ForensicGame] = {}
+# 儲存醫療糾紛模擬器開庭狀態 {channel_id: CourtSession}
+active_court_sessions: dict[int, court_engine.CourtSession] = {}
 _admin_probe_sync_lock = asyncio.Lock()
 should_restart = False
 _BOT_OWNER_IDS: set[int] = set()
@@ -147,6 +152,7 @@ async def on_ready():
     print(f"{bot.user} 已上線!")
     GuessRankSQL.init_db()
     caibing_db.init_db()
+    court_db.init_db()
     forensic_db.init_db()
     webpanel_db.init_db()
     probe_db.init_db()
@@ -261,6 +267,26 @@ async def disease_game_cleanup():
                     embed=forensic_ui.build_result_embed(fgame),
                 )
                 await forensic_ui.refresh_case_message(channel, fgame)
+            except discord.HTTPException:
+                pass
+
+    expired_court = [
+        cid for cid, csession in list(active_court_sessions.items())
+        if csession.status != "in_session" or csession.is_expired
+    ]
+    for cid in expired_court:
+        csession = active_court_sessions.pop(cid, None)
+        if csession is None or csession.status != "in_session":
+            continue
+        csession.status = "cancelled"
+        court_db.mark_trial_status(csession.case_id, "waiting")
+        channel = bot.get_channel(cid)
+        if channel is not None:
+            try:
+                await channel.send(
+                    f"⏰ 超過 {court_engine.IDLE_TIMEOUT_MINUTES} 分鐘無互動，醫療糾紛案 `C{csession.case_id}` 自動休庭（可隨時以 `/court case_id:{csession.case_id}` 重開）。"
+                )
+                await court_ui.refresh_court_message(channel, csession)
             except discord.HTTPException:
                 pass
 
@@ -1264,11 +1290,13 @@ async def on_message(message):
             # 遊戲結束，移除狀態
             active_games.pop(message.channel.id, None)
 
-    # 檢查猜病遊戲問診或打字開檢查
+    # 檢查猜病遊戲問診或打字開檢查／法醫／醫療糾紛法庭
     if message.channel.id in active_disease_games:
         await handle_disease_message(message)
     elif message.channel.id in active_forensic_games:
         await handle_forensic_message(message)
+    elif message.channel.id in active_court_sessions:
+        await handle_court_message(message)
 
 
 async def handle_disease_message(message: discord.Message):
@@ -1296,6 +1324,13 @@ async def handle_disease_message(message: discord.Message):
 
     if len(content) > 200:
         await message.reply("一次問診最多 200 字喔，精簡一點再問病人吧！", mention_author=False, delete_after=10)
+        return
+
+    blocked_msg = caibing_ui.format_sanction_block_message(
+        message.author.id, clinic_mode=game.clinic_mode
+    )
+    if blocked_msg:
+        await message.reply(blocked_msg, mention_author=False, delete_after=25)
         return
 
     async with game.lock:
@@ -1353,16 +1388,72 @@ async def handle_disease_message(message: discord.Message):
                 rank=settled["rank"],  # type: ignore[arg-type]
                 total_score=settled["total_score"],  # type: ignore[arg-type]
                 assist_mentions=list(settled["assist_mentions"]),
+                hippocratic=settled.get("hippocratic"),  # type: ignore[arg-type]
+                parole_updates=settled.get("parole_updates"),  # type: ignore[arg-type]
             )
             await message.reply(embed=result_embed, mention_author=False)
             await caibing_ui.refresh_chart_message(message.channel, game)
             return
 
-        # 2. 一般問診（含自然語言手術／處置與後果判定，問診次數無上限）
+        # 2. 一般問診（含自然語言手術／處置、@tag 人動刀同意書與後果判定，問診次數無上限）
+        tagged_surgeons: list[dict[str, object]] = []
+        skipped_sanctioned: list[str] = []
+        clean_content = content
+        for m in message.mentions:
+            if m.bot or m.id == bot.user.id or m.id == message.author.id:
+                continue
+            clean_content = re.sub(rf"<@!?{m.id}>", f"{m.display_name} 醫師", clean_content)
+            if caibing_ui.format_sanction_block_message(m.id, clinic_mode=game.clinic_mode):
+                skipped_sanctioned.append(m.display_name)
+                continue
+            if all(int(s["user_id"]) != m.id for s in tagged_surgeons):
+                tagged_surgeons.append(
+                    {
+                        "user_id": m.id,
+                        "display_name": m.display_name,
+                        "mention": m.mention,
+                    }
+                )
+        tagged_surgeons = tagged_surgeons[:4]
+
+        # 若點名的執刀醫師全都在服刑／吊照中，直接提醒而不擅自開刀
+        if not tagged_surgeons and skipped_sanctioned and caibing_engine._SURGERY_INTENT_RE.search(clean_content):
+            await message.reply(
+                f"⚠️ 你點名的 **{'、'.join(skipped_sanctioned)}** 目前正處於入獄服刑或吊銷執照期間，無法在此診間接刀喔！",
+                mention_author=False,
+                delete_after=20,
+            )
+            return
+
+        # 若玩家在聊天室 @tag 別人一起開刀／動刀／處置，先發出執刀同意書，必須被 tag 者按「✅ 同意接刀」才進手術室！
+        if tagged_surgeons and caibing_engine._SURGERY_INTENT_RE.search(clean_content):
+            consent_view = caibing_ui.SurgeryConsentView(
+                game,
+                active_disease_games,
+                guild_id=message.guild.id if message.guild else game.guild_id or 0,
+                orderer_id=message.author.id,
+                orderer_name=message.author.display_name,
+                orderer_mention=message.author.mention,
+                order_text=clean_content,
+                surgeons=tagged_surgeons,
+            )
+            ping_str = " ".join(str(s["mention"]) for s in tagged_surgeons)
+            await message.reply(
+                content=f"🩸 {ping_str}，{message.author.mention} 點名你幫忙動刀「**{clean_content}**」！必須你點「✅ 同意接刀」才會開刀喔！",
+                embed=consent_view.build_embed(),
+                view=consent_view,
+                mention_author=False,
+            )
+            return
+
         async with message.channel.typing():
             try:
                 async with LocalLLMProgress(reply_to=message, label="病人回應中"):
-                    turn = await caibing_engine.ask_patient(game, content, message.author.display_name)
+                    turn = await caibing_engine.ask_patient(
+                        game,
+                        clean_content,
+                        message.author.display_name,
+                    )
             except caibing_llm.LLMError as err:
                 await message.reply(f"❌ {err}", mention_author=False)
                 return
@@ -1375,22 +1466,26 @@ async def handle_disease_message(message: discord.Message):
             interventions=1 if turn.action_taken else 0,
         )
         reply_embed = caibing_ui.build_patient_reply_embed(
-            game, message.author.display_name, content, turn
+            game, message.author.display_name, clean_content, turn
         )
         if turn.died:
             active_disease_games.pop(message.channel.id, None)
-            caibing_ui.settle_game_records(
+            settled = caibing_ui.settle_game_records(
                 game,
                 primary_user_id=message.author.id,
                 primary_name=message.author.display_name,
                 primary_mention=message.author.mention,
             )
             death_embed = caibing_ui.build_result_embed(
-                game, actor_mention=message.author.mention
+                game,
+                actor_mention=message.author.mention,
+                death_surgeon_mentions=list(settled["death_surgeon_mentions"]),
+                hippocratic=settled.get("hippocratic"),  # type: ignore[arg-type]
             )
+            guild_id = message.guild.id if message.guild else game.guild_id or 0
             transfer_view = caibing_ui.build_death_transfer_view(
                 game,
-                message.guild.id if message.guild else 0,
+                guild_id,
                 message.author.id,
                 message.author.display_name,
             )
@@ -1402,7 +1497,50 @@ async def handle_disease_message(message: discord.Message):
                 )
             else:
                 await message.reply(embeds=[reply_embed, death_embed], mention_author=False)
+            caibing_ui.schedule_death_notify(
+                message.channel,
+                game,
+                guild_id,
+                message.author.id,
+                message.author.display_name,
+            )
+        elif turn.cured:
+            active_disease_games.pop(message.channel.id, None)
+            settled = caibing_ui.settle_game_records(
+                game,
+                primary_user_id=message.author.id,
+                primary_name=message.author.display_name,
+                primary_mention=message.author.mention,
+            )
+            result_embed = caibing_ui.build_result_embed(
+                game,
+                actor_mention=message.author.mention,
+                points=int(settled["points"]),
+                bonuses=list(settled["bonuses"]),
+                rank=settled["rank"],  # type: ignore[arg-type]
+                total_score=settled["total_score"],  # type: ignore[arg-type]
+                assist_mentions=list(settled["assist_mentions"]),
+                surgeon_assist_mentions=list(settled["surgeon_assist_mentions"]),
+                hippocratic=settled.get("hippocratic"),  # type: ignore[arg-type]
+                parole_updates=settled.get("parole_updates"),  # type: ignore[arg-type]
+            )
+            await message.reply(embeds=[reply_embed, result_embed], mention_author=False)
+        elif turn.discharged:
+            active_disease_games.pop(message.channel.id, None)
+            caibing_ui.settle_game_records(
+                game,
+                primary_user_id=message.author.id,
+                primary_name=message.author.display_name,
+                primary_mention=message.author.mention,
+            )
+            result_embed = caibing_ui.build_result_embed(
+                game,
+                actor_mention=message.author.mention,
+            )
+            await message.reply(embeds=[reply_embed, result_embed], mention_author=False)
         else:
+            if game.permanent_harm_reasons and not game.permanent_harm_by_id:
+                game.permanent_harm_by_id = message.author.id
             await message.reply(embed=reply_embed, mention_author=False)
         asyncio.create_task(caibing_ui.refresh_chart_message(message.channel, game))
 
@@ -1424,6 +1562,7 @@ async def _start_malpractice_autopsy_from_button(
     if (
         channel.id in active_forensic_games
         or channel.id in active_disease_games
+        or channel.id in active_court_sessions
         or channel.id in active_games
     ):
         await interaction.response.send_message(
@@ -1463,11 +1602,95 @@ async def _start_malpractice_autopsy_from_button(
     fgame.panel_message_id = sent.id
 
 
+class DeathTransferView(discord.ui.View):
+    """附掛於猜病死亡卡片下方的跨科按鈕列：移送法醫室（硬核驗屍／海龜湯）＋移送地檢署（醫療糾紛模擬器）。"""
+
+    def __init__(
+        self,
+        morgue_id: int,
+        on_forensic_transfer,
+        court_case_id: int,
+        on_court_transfer,
+    ) -> None:
+        super().__init__(timeout=1800)
+        self.morgue_id = morgue_id
+        self.on_transfer = on_forensic_transfer
+        self.transferred = False
+        self.court_case_id = court_case_id
+        self.on_court_transfer = on_court_transfer
+        self.court_triggered = False
+
+    async def _trigger_forensic(self, interaction: discord.Interaction, mode: str) -> None:
+        if self.transferred:
+            await interaction.response.send_message(
+                "這具遺體已經推進法醫解剖室囉！（也可以用 `/forensic source:🏥 醫療事故移送` 再次調檔）",
+                ephemeral=True,
+            )
+            return
+        self.transferred = True
+        self.autopsy_btn.disabled = True
+        self.soup_btn.disabled = True
+        await self.on_transfer(interaction, self.morgue_id, mode)
+        try:
+            if interaction.message is not None:
+                await interaction.message.edit(view=self)
+        except discord.HTTPException:
+            pass
+
+    @discord.ui.button(
+        label="送往法醫室（硬核驗屍）",
+        emoji="⚰️",
+        style=discord.ButtonStyle.danger,
+        row=0,
+    )
+    async def autopsy_btn(
+        self, button: discord.ui.Button, interaction: discord.Interaction
+    ) -> None:
+        await self._trigger_forensic(interaction, "autopsy")
+
+    @discord.ui.button(
+        label="送往法醫室（海龜湯）",
+        emoji="🐢",
+        style=discord.ButtonStyle.primary,
+        row=0,
+    )
+    async def soup_btn(
+        self, button: discord.ui.Button, interaction: discord.Interaction
+    ) -> None:
+        await self._trigger_forensic(interaction, "soup")
+
+    @discord.ui.button(
+        label="移送地檢署（醫療糾紛）",
+        emoji="⚖️",
+        style=discord.ButtonStyle.success,
+        row=0,
+    )
+    async def court_btn(
+        self, button: discord.ui.Button, interaction: discord.Interaction
+    ) -> None:
+        if self.court_triggered:
+            await interaction.response.send_message(
+                f"案號 `C{self.court_case_id}` 已經移送地檢署囉！（可用 `/court case_id:{self.court_case_id}` 開庭）",
+                ephemeral=True,
+            )
+            return
+        started = await self.on_court_transfer(interaction, self.court_case_id)
+        if started:
+            self.court_triggered = True
+            button.disabled = True
+            try:
+                if interaction.message is not None:
+                    await interaction.message.edit(view=self)
+            except discord.HTTPException:
+                pass
+
+
 def _on_caibing_patient_died(
     game: caibing_engine.DiseaseGame, guild_id: int, doctor_id: int, doctor_name: str
 ) -> discord.ui.View | None:
-    """當猜病病患死亡時自動建檔入太平間，並回傳『送往法醫室』按鈕列。"""
+    """當猜病病患死亡時自動建檔入太平間與地檢署卷宗，並回傳『法醫室＋地檢署』按鈕列。"""
     forensic_db.init_db()
+    court_db.init_db()
     case = game.case
     witnesses = [p.display_name for p in game.participants.values()]
     morgue_id = forensic_db.enqueue_malpractice_corpse(
@@ -1487,10 +1710,240 @@ def _on_caibing_patient_died(
         doctor_id=doctor_id,
         witnesses=witnesses,
     )
-    return forensic_ui.MorgueTransferView(morgue_id, _start_malpractice_autopsy_from_button)
+    participants_list = [
+        {
+            "user_id": p.user_id,
+            "display_name": p.display_name,
+            "questions": p.questions,
+            "exams": p.exams,
+            "interventions": p.interventions,
+            "wrong_guesses": p.wrong_guesses,
+        }
+        for p in game.participants.values()
+    ]
+    co_defendants_list = [
+        {
+            "user_id": int(s.get("user_id") or 0),
+            "display_name": str(s.get("display_name") or "執刀醫師"),
+        }
+        for s in game.death_surgeons
+        if isinstance(s, dict) and int(s.get("user_id") or 0) not in (0, doctor_id)
+    ]
+    court_case_id = court_db.create_malpractice_case(
+        guild_id=guild_id,
+        channel_id=game.channel_id,
+        morgue_id=morgue_id,
+        hospital_case_no=case.case_no,
+        clinic_mode=game.clinic_mode,
+        patient_name=case.name,
+        sex=case.sex,
+        age=case.age,
+        department=case.department,
+        original_diagnosis=case.diagnosis,
+        case_card=case.case_card,
+        vitals=case.vitals,
+        ordered_exams=game.ordered_exams,
+        exam_reports=game.exam_cache,
+        interventions=game.interventions,
+        wrong_guesses=list(game.wrong_guess_records),
+        history=game.history,
+        participants=participants_list,
+        death_reason=game.death_reason or "醫療處置不當併發致命事故",
+        death_report=game.death_report or "病患於處置後不治身亡。",
+        doctor_id=doctor_id,
+        doctor_name=doctor_name,
+        co_defendants=co_defendants_list,
+    )
+    return DeathTransferView(
+        morgue_id,
+        _start_malpractice_autopsy_from_button,
+        court_case_id,
+        _start_malpractice_court_from_button,
+    )
 
 
 caibing_ui.register_death_view_factory(_on_caibing_patient_died)
+
+
+async def _launch_court_session_in_channel(
+    channel: discord.abc.Messageable,
+    guild_id: int,
+    starter_id: int,
+    starter_name: str,
+    case_record: dict,
+    *,
+    send_fn,
+) -> bool:
+    """審查地檢署卷宗（若尚未審查），若不起訴貼出處分書，若起訴則立即開庭並當庭宣讀證據。"""
+    case_id = int(case_record["case_id"])
+    indictment = case_record.get("indictment") or {}
+    if case_record.get("prosecutor_status") == "pending" or not indictment:
+        async with LocalLLMProgress(channel=channel, label="地檢署 AI 檢察官調閱完整問診紀錄審查中"):
+            indicted, indictment = await court_engine.review_malpractice_case(case_record)
+        court_db.save_prosecutor_review(case_id, indicted=indicted, indictment=indictment)
+        case_record["indictment"] = indictment
+        case_record["prosecutor_status"] = "indicted" if indicted else "dismissed"
+        if not indicted:
+            embed = court_ui.build_indictment_embed(case_id, case_record, indictment)
+            await send_fn(
+                content=f"📜 **地檢署偵查終結**：案號 `C{case_id}` 經 AI 檢察官調閱完整病歷後作成**不起訴處分**！",
+                embed=embed,
+            )
+            return True
+
+    session = court_engine.CourtSession(
+        channel_id=channel.id,  # type: ignore[attr-defined]
+        guild_id=guild_id,
+        case_id=case_id,
+        starter_id=starter_id,
+        starter_name=starter_name,
+        case_record=case_record,
+        indictment=indictment,
+    )
+    view = court_ui.CourtroomView(session, active_court_sessions)
+    session.panel_view = view
+    active_court_sessions[channel.id] = session  # type: ignore[attr-defined]
+    court_db.mark_trial_status(case_id, "in_session")
+
+    indictment_embed = court_ui.build_indictment_embed(case_id, case_record, indictment)
+    court_embed = court_ui.build_courtroom_embed(session)
+    evidence_embed = court_ui.build_evidence_reading_embed(session, reveal_all=True)
+    co_mentions = "、".join(
+        f"<@{int(c['user_id'])}>" for c in session.co_defendants if int(c.get("user_id") or 0)
+    )
+    defendants_call = (
+        f"{session.defendant_mention} 與執刀共同被告 {co_mentions}"
+        if co_mentions
+        else session.defendant_mention
+    )
+    await send_fn(
+        content=(
+            f"⚖️ **移送地檢署並提起公訴！肅靜，現在開庭！** 醫療糾紛案 `C{case_id}` 正式開審，"
+            f"請被告 {defendants_call} 就位，以下宣讀起訴書與關鍵證據！"
+        ),
+        embeds=[indictment_embed, evidence_embed],
+    )
+    sent = await channel.send(
+        embed=court_embed,
+        view=view,
+    )
+    if sent is not None:
+        session.panel_message_id = sent.id
+    return True
+
+
+async def _start_malpractice_court_from_button(
+    interaction: discord.Interaction, case_id: int
+) -> bool:
+    """從猜病死亡卡片下方的『⚖️ 移送地檢署（醫療糾紛）』按鈕一鍵啟動檢察官審查與開庭！"""
+    channel = interaction.channel
+    if channel is None:
+        await interaction.response.send_message("無法在此頻道移送地檢署。", ephemeral=True)
+        return False
+    if not caibing_db.is_guild_whitelisted(interaction.guild_id):
+        await interaction.response.send_message(
+            _ai_whitelist_blocked_msg(interaction.guild_id), ephemeral=True
+        )
+        return False
+    if (
+        channel.id in active_court_sessions
+        or channel.id in active_disease_games
+        or channel.id in active_forensic_games
+        or channel.id in active_games
+    ):
+        await interaction.response.send_message(
+            f"這個頻道目前有其他遊戲或庭審正在進行中！請先結束後再按按鈕，或使用 `/court case_id:{case_id}` 開庭。",
+            ephemeral=True,
+        )
+        return False
+
+    rec = court_db.get_case(case_id)
+    if rec is None:
+        await interaction.response.send_message(f"找不到案號 `C{case_id}` 的地檢署卷宗。", ephemeral=True)
+        return False
+    if rec.get("prosecutor_status") == "dismissed":
+        await interaction.response.send_message(f"案號 `C{case_id}` 已獲不起訴處分，無需開庭。", ephemeral=True)
+        return True
+    if rec.get("trial_status") == "verdict":
+        await interaction.response.send_message(f"案號 `C{case_id}` 已經宣判結案囉！", ephemeral=True)
+        return True
+
+    await interaction.response.defer()
+    return await _launch_court_session_in_channel(
+        channel,
+        interaction.guild_id or 0,
+        interaction.user.id,
+        interaction.user.display_name,
+        rec,
+        send_fn=interaction.followup.send,
+    )
+
+
+async def handle_court_message(message: discord.Message):
+    """處理醫療糾紛開庭進行中的 @機器人 發言（被告自辯、已登記律師或證人直接陳述）。"""
+    session = active_court_sessions.get(message.channel.id)
+    if session is None or session.status != "in_session":
+        return
+    if bot.user is None or bot.user not in message.mentions:
+        return
+
+    content = re.sub(rf"<@!?{bot.user.id}>", "", message.content or "").strip()
+    if not content or content.startswith("/"):
+        return
+
+    if session.is_expired:
+        active_court_sessions.pop(message.channel.id, None)
+        session.status = "cancelled"
+        court_db.mark_trial_status(session.case_id, "waiting")
+        await message.channel.send(
+            f"⏰ 超過 {court_engine.IDLE_TIMEOUT_MINUTES} 分鐘無互動，案號 `C{session.case_id}` 自動休庭。"
+        )
+        await court_ui.refresh_court_message(message.channel, session)
+        return
+
+    if len(content) > 350:
+        await message.reply("單次庭上發言最多 350 字喔，請精簡陳述！", mention_author=False, delete_after=10)
+        return
+
+    role_state = session.role_of(message.author.id)
+    if role_state == "observer":
+        await message.reply(
+            "⚖️ 你目前尚未登錄出庭身分！請先點擊法庭面板上的「⚖️ 擔任檢察官」、「👔 擔任律師」或「👀 證人作證」按鈕登錄角色後，即可直接 `@機器人` 發言！",
+            mention_author=False,
+            delete_after=15,
+        )
+        return
+
+    if role_state == "witness":
+        side = str(session.witnesses.get(message.author.id, {}).get("side") or "neutral")
+        role_key = f"witness_{side}"
+    else:
+        role_key = role_state  # "defendant" | "prosecutor" | "lawyer"
+
+    async with session.lock:
+        if session.status != "in_session":
+            return
+        prog_label = (
+            "AI 法官聽審記錄中"
+            if (role_key == "prosecutor" or session.prosecutors)
+            else "AI 檢察官庭上聽審回應中"
+        )
+        async with message.channel.typing():
+            try:
+                async with LocalLLMProgress(reply_to=message, label=prog_label):
+                    entry = await court_engine.submit_statement(
+                        session,
+                        user_id=message.author.id,
+                        display_name=message.author.display_name,
+                        role=role_key,
+                        content=content,
+                    )
+            except caibing_llm.LLMError as err:
+                await message.reply(f"❌ {err}", mention_author=False)
+                return
+
+        await message.reply(embed=court_ui.build_statement_embed(session, entry), mention_author=False)
+        asyncio.create_task(court_ui.refresh_court_message(message.channel, session))
 
 
 async def handle_forensic_message(message: discord.Message):
@@ -1866,6 +2319,12 @@ async def guess_disease(
         choices=caibing_cases.DIFFICULTIES,
         default="隨機",
     ),
+    patient_type: str = discord.Option(
+        str,
+        description="選擇病患身分（可直接召喚地方法院審判長來掛號看病！）",
+        choices=["一般病患（含隨機法官彩蛋）", "👨‍⚖️ 法官掛號看診"],
+        default="一般病患（含隨機法官彩蛋）",
+    ),
 ):
     if not caibing_db.is_guild_whitelisted(ctx.guild_id):
         await ctx.respond(_ai_whitelist_blocked_msg(ctx.guild_id), ephemeral=True)
@@ -1873,12 +2332,18 @@ async def guess_disease(
     if (
         ctx.channel.id in active_disease_games
         or ctx.channel.id in active_forensic_games
+        or ctx.channel.id in active_court_sessions
         or ctx.channel.id in active_games
     ):
         await ctx.respond(
-            "這個頻道已經有一場遊戲正在進行中！請先完成目前這局，或使用 `/cancel_disease` / `/cancel_forensic` / `/cancel_guess` 結束。",
+            "這個頻道已經有一場遊戲或庭審正在進行中！請先完成目前這局，或使用 `/cancel_disease` / `/cancel_forensic` / `/cancel_court` / `/cancel_guess` 結束。",
             ephemeral=True,
         )
+        return
+
+    blocked_msg = caibing_ui.format_sanction_block_message(ctx.author.id, clinic_mode="normal")
+    if blocked_msg:
+        await ctx.respond(blocked_msg, ephemeral=True)
         return
 
     if not caibing_llm.is_configured():
@@ -1887,12 +2352,34 @@ async def guess_disease(
 
     await ctx.defer()
 
+    import random as _rnd
+    is_judge_patient = (patient_type == "👨‍⚖️ 法官掛號看診") or (
+        department != "兒科" and _rnd.random() < 0.10
+    )
+    recent_court_ctx = ""
+    if is_judge_patient:
+        try:
+            court_db.init_db()
+            recent_cases = court_db.list_recent_cases(ctx.guild_id, limit=2)
+            if recent_cases:
+                parts = [
+                    f"「{r['doctor_name']}醫師涉{(r.get('indictment') or {}).get('case_title') or r['patient_name'] + '案'}」"
+                    for r in recent_cases
+                ]
+                recent_court_ctx = "最近曾審理 " + "、".join(parts)
+        except Exception:
+            recent_court_ctx = ""
+
     notice = ""
     try:
-        async with LocalLLMProgress(channel=ctx.channel, label="生成 AI 猜病新病例中"):
+        gen_label = "地方法院審判長掛號報到中" if is_judge_patient else "生成 AI 猜病新病例中"
+        async with LocalLLMProgress(channel=ctx.channel, label=gen_label):
             chosen_case = await caibing_cases.generate_ai_case(
                 department=department,
                 difficulty=difficulty,
+                clinic_mode="normal",
+                patient_role="judge" if is_judge_patient else "normal",
+                recent_court_context=recent_court_ctx,
             )
     except caibing_llm.LLMError as err:
         await ctx.followup.send(f"❌ 無法生成 AI 新病例：{err}", ephemeral=True)
@@ -1903,17 +2390,26 @@ async def guess_disease(
         starter_id=ctx.author.id,
         starter_name=ctx.author.display_name,
         case=chosen_case,
+        guild_id=ctx.guild_id or 0,
+        clinic_mode="normal",
     )
     game.record_participant(ctx.author.id, ctx.author.display_name, ctx.author.mention)
     view = caibing_ui.ClinicControlView(game, active_disease_games)
     game.panel_view = view
     active_disease_games[ctx.channel.id] = game
 
-    intro_text = (
-        f"{notice}🚑 救護車送來一位急診病人，**{chosen_case.ems_with}**陪在旁邊！"
-        if chosen_case.is_ems
-        else f"{notice}🩺 病人進診間了，開始問診吧！"
-    )
+    if chosen_case.source == "judge":
+        intro_text = (
+            f"{notice}👨‍⚖️ **全院肅靜！地方法院審判長（{chosen_case.name}）親自來掛號看診了！**\n"
+            "💡 救活審判長額外 **+10 分**；但要是把法官醫死在手術台上……全法界會直接暴動喔 😂"
+        )
+    elif chosen_case.incident:
+        escort = f"（**{chosen_case.ems_with}**陪同）" if chosen_case.ems_with else ""
+        intro_text = f"{notice}🚑 救護車緊急送來一位事故傷患{escort}！快進急救室接手！"
+    elif chosen_case.is_ems:
+        intro_text = f"{notice}🚑 救護車送來一位急診病人，**{chosen_case.ems_with}**陪在旁邊！"
+    else:
+        intro_text = f"{notice}🩺 病人進診間了，開始問診吧！"
     sent = await ctx.followup.send(
         content=intro_text,
         embed=caibing_ui.build_chart_embed(game),
@@ -2080,6 +2576,263 @@ async def disease_credits(ctx):
     await ctx.respond(embed=caibing_ui.build_credits_embed(), ephemeral=True)
 
 
+@bot.slash_command(
+    name="prison_clinic",
+    description="⛓️ 進入「監獄診所」幫受刑人看診（入獄醫師專屬服刑減刑診間，成功救活可提前假釋！）",
+)
+async def prison_clinic(
+    ctx,
+    difficulty: str = discord.Option(
+        str,
+        description="選擇難度",
+        choices=caibing_cases.DIFFICULTIES,
+        default="隨機",
+    ),
+):
+    if not caibing_db.is_guild_whitelisted(ctx.guild_id):
+        await ctx.respond(_ai_whitelist_blocked_msg(ctx.guild_id), ephemeral=True)
+        return
+    if (
+        ctx.channel.id in active_disease_games
+        or ctx.channel.id in active_forensic_games
+        or ctx.channel.id in active_court_sessions
+        or ctx.channel.id in active_games
+    ):
+        await ctx.respond(
+            "這個頻道已經有一場遊戲或庭審正在進行中！請先完成目前這局再進入監獄診所。",
+            ephemeral=True,
+        )
+        return
+
+    blocked_msg = caibing_ui.format_sanction_block_message(ctx.author.id, clinic_mode="prison")
+    if blocked_msg:
+        await ctx.respond(blocked_msg, ephemeral=True)
+        return
+
+    if not caibing_llm.is_configured():
+        await ctx.respond("❌ 尚未設定任何 AI 供應商金鑰，無法生成監獄病例！", ephemeral=True)
+        return
+
+    await ctx.defer()
+    try:
+        async with LocalLLMProgress(channel=ctx.channel, label="提解監獄受刑人就診中"):
+            chosen_case = await caibing_cases.generate_ai_case(
+                department="全部科別",
+                difficulty=difficulty,
+                clinic_mode="prison",
+            )
+    except caibing_llm.LLMError as err:
+        await ctx.followup.send(f"❌ 無法生成監獄診所病例：{err}", ephemeral=True)
+        return
+
+    game = caibing_engine.DiseaseGame(
+        channel_id=ctx.channel.id,
+        starter_id=ctx.author.id,
+        starter_name=ctx.author.display_name,
+        case=chosen_case,
+        guild_id=ctx.guild_id or 0,
+        clinic_mode="prison",
+    )
+    game.record_participant(ctx.author.id, ctx.author.display_name, ctx.author.mention)
+    view = caibing_ui.ClinicControlView(game, active_disease_games)
+    game.panel_view = view
+    active_disease_games[ctx.channel.id] = game
+
+    sanction = caibing_db.get_doctor_sanction(ctx.author.id)
+    if sanction and sanction.get("status") == "jailed":
+        intro = (
+            f"⛓️ **監獄診所開門！** 服刑醫師 {ctx.author.mention}（剩餘刑期約 **{sanction['remaining_minutes']} 分鐘**）"
+            f"前來值班，獄警押解受刑人 **{chosen_case.name}** 進來了！"
+        )
+    else:
+        intro = f"⛓️ **監獄診所支援值班！** 獄警押解受刑人 **{chosen_case.name}** 進診間了，開始問診吧！"
+
+    sent = await ctx.followup.send(
+        content=intro,
+        embed=caibing_ui.build_chart_embed(game),
+        view=view,
+    )
+    game.panel_message_id = sent.id
+
+
+@bot.slash_command(
+    name="hippocratic",
+    description="🏛️ 查看全院「希波克拉底誓言挑戰」連續存活紀錄與目前受處分醫師名單",
+)
+async def hippocratic_status(ctx):
+    guild_id = ctx.guild_id or 0
+    guild_name = ctx.guild.name if ctx.guild else "本院"
+    embed = caibing_ui.build_hippocratic_embed(guild_id, guild_name)
+    await ctx.respond(embed=embed)
+
+
+@bot.slash_command(
+    name="license_exam",
+    description="📋 衛福部醫師執照復照補考（遭吊銷執照時答對考題即可立即恢復執業！）",
+)
+async def license_exam(ctx):
+    sanction = caibing_db.get_doctor_sanction(ctx.author.id)
+    if not sanction or sanction.get("status") != "revoked":
+        if sanction and sanction.get("status") == "jailed":
+            await ctx.respond(
+                f"⛓️ 你目前是**入獄服刑中**（非吊銷執照），無法靠補考出獄喔！請前往 **`/prison_clinic`（監獄診所）** 救活受刑人減刑（剩餘約 {sanction['remaining_minutes']} 分鐘）！",
+                ephemeral=True,
+            )
+        else:
+            await ctx.respond("✅ 你的醫師執照目前完全有效，不需要補考喔！", ephemeral=True)
+        return
+
+    cd = caibing_db.get_license_exam_cooldown_seconds(ctx.author.id, cooldown_seconds=120)
+    if cd > 0:
+        await ctx.respond(
+            f"⏳ 你剛才補考未通過，請再冷卻 **{cd} 秒** 後重新應考（或等待吊銷剩餘 {sanction['remaining_minutes']} 分鐘自動期滿）！",
+            ephemeral=True,
+        )
+        return
+
+    await ctx.defer(ephemeral=True)
+    question_data = await caibing_engine.generate_license_exam_question()
+    view = caibing_ui.LicenseExamView(ctx.author.id, question_data)
+    await ctx.followup.send(embed=view.build_embed(), view=view, ephemeral=True)
+
+
+@bot.slash_command(
+    name="court",
+    description="⚖️ 開啟「醫療糾紛模擬器」法庭：宣讀證據、玩家擔任檢察官／律師／證人與被告攻防、AI 法官判決！",
+)
+async def court_start(
+    ctx,
+    case_id: int = discord.Option(
+        int,
+        description="指定起訴案號數字（例如輸入 1 代表 C1），留空則自動開啟最新待審起訴案",
+        default=0,
+        required=False,
+    ),
+):
+    if not caibing_db.is_guild_whitelisted(ctx.guild_id):
+        await ctx.respond(_ai_whitelist_blocked_msg(ctx.guild_id), ephemeral=True)
+        return
+    if (
+        ctx.channel.id in active_court_sessions
+        or ctx.channel.id in active_disease_games
+        or ctx.channel.id in active_forensic_games
+        or ctx.channel.id in active_games
+    ):
+        await ctx.respond(
+            "這個頻道已經有一場遊戲或庭審正在進行中！請先結束目前局勢（可用 `/cancel_court` / `/cancel_disease` / `/cancel_forensic`）。",
+            ephemeral=True,
+        )
+        return
+
+    court_db.init_db()
+    if case_id and case_id > 0:
+        rec = court_db.get_case(case_id)
+        if rec is None:
+            await ctx.respond(
+                f"❌ 找不到案號 `C{case_id}` 的地檢署卷宗！請用 `/court_cases` 查看清單。",
+                ephemeral=True,
+            )
+            return
+        if rec.get("prosecutor_status") == "dismissed":
+            await ctx.respond(f"📜 案號 `C{case_id}` 已獲檢察官不起訴處分，無需開庭。", ephemeral=True)
+            return
+        if rec.get("trial_status") == "verdict":
+            await ctx.respond(f"🔨 案號 `C{case_id}` 已經宣判結案囉！請用 `/court_cases` 查看其他待審案件。", ephemeral=True)
+            return
+    else:
+        rec = court_db.get_latest_indicted_case(ctx.guild_id, waiting_first=True)
+        if rec is None:
+            await ctx.respond(
+                "⚖️ 地檢署目前沒有待審的醫療糾紛起訴案！（當 `/guess_disease` 有病患死亡時，將自動移送地檢署審查起訴）",
+                ephemeral=True,
+            )
+            return
+        if rec.get("trial_status") == "verdict":
+            await ctx.respond(
+                "⚖️ 目前所有起訴案件都已經宣判結案囉！可輸入 `/court_cases` 查看歷次判決紀錄。",
+                ephemeral=True,
+            )
+            return
+
+    await ctx.defer()
+    await _launch_court_session_in_channel(
+        ctx.channel,
+        ctx.guild_id or 0,
+        ctx.author.id,
+        ctx.author.display_name,
+        rec,
+        send_fn=ctx.followup.send,
+    )
+
+
+@bot.slash_command(name="cancel_court", description="休庭結束當前頻道的醫療糾紛庭審（案件保留待審）")
+async def cancel_court(ctx):
+    session = active_court_sessions.pop(ctx.channel.id, None)
+    if session is None:
+        await ctx.respond("這個頻道目前沒有進行中的醫療糾紛法庭。", ephemeral=True)
+        return
+    session.status = "cancelled"
+    court_db.mark_trial_status(session.case_id, "waiting")
+    await ctx.respond(
+        f"🏳️ 已宣布案號 `C{session.case_id}` 休庭（案件保留於地檢署待審，隨時可用 `/court case_id:{session.case_id}` 重新開庭）。"
+    )
+    await court_ui.refresh_court_message(ctx.channel, session)
+
+
+@bot.slash_command(name="court_cases", description="查看地檢署醫療糾紛起訴清單、歷次判決與個人出庭紀錄")
+async def court_cases(ctx):
+    court_db.init_db()
+    rows = court_db.list_recent_cases(ctx.guild_id, limit=10)
+    embed = discord.Embed(
+        title="⚖️ 台灣地檢署／醫療糾紛法庭卷宗清單",
+        color=discord.Color.dark_blue(),
+    )
+    if not rows:
+        embed.description = "目前尚無任何醫療事故移送地檢署紀錄。本院醫師都很守規矩嗎？😂"
+    else:
+        verdict_icons = {
+            "acquitted": "🕊️ 無罪",
+            "fine": "💰 罰款",
+            "revoked": "🚫 吊照",
+            "jailed": "⛓️ 入獄",
+        }
+        lines = []
+        for r in rows:
+            cid = r["case_id"]
+            p_st = r["prosecutor_status"]
+            t_st = r["trial_status"]
+            if p_st == "pending":
+                tag = "📨 待移送審查"
+            elif p_st == "dismissed":
+                tag = "📜 不起訴"
+            elif t_st == "verdict":
+                tag = verdict_icons.get(str(r.get("verdict_type") or ""), "🔨 已宣判")
+            elif t_st == "in_session":
+                tag = "⚖️ 審理中"
+            else:
+                tag = "🆕 待開庭"
+            title = (r.get("indictment") or {}).get("case_title") or f"{r['patient_name']}醫療致死案"
+            lines.append(
+                f"`C{cid}` 《**{title}**》｜被告：**{r['doctor_name']}**｜病患：{r['patient_name']}｜{tag}"
+            )
+        embed.description = "\n".join(lines)[:3900]
+
+    my_court = court_db.get_user_court_stats(ctx.author.id)
+    if my_court:
+        pros_app = int(my_court.get("prosecutor_appearances") or 0)
+        pros_win = int(my_court.get("prosecutor_wins") or 0)
+        embed.set_footer(
+            text=(
+                f"你的出庭紀錄：被告 {my_court['trials_as_defendant']} 次（無罪 {my_court['acquittals']} / 罰款 {my_court['fines_count']} / "
+                f"吊照 {my_court['revocations']} / 入獄 {my_court['imprisonments']}）｜"
+                f"檢察官 {pros_app} 次（定罪 {pros_win}）｜律師 {my_court['lawyer_appearances']} 次（勝訴 {my_court['lawyer_wins']}）｜作證 {my_court['witness_appearances']} 次"
+            )
+        )
+    else:
+        embed.set_footer(text="輸入 /court case_id:案號數字 即可開庭審理待審起訴案！")
+    await ctx.respond(embed=embed)
+
+
 @bot.slash_command(name="forensic", description="開始「法醫驗屍」或「法醫海龜湯」：由 AI 即時生成全新案件，找出遺體真正死因！")
 async def forensic_start(
     ctx,
@@ -2120,10 +2873,11 @@ async def forensic_start(
     if (
         ctx.channel.id in active_forensic_games
         or ctx.channel.id in active_disease_games
+        or ctx.channel.id in active_court_sessions
         or ctx.channel.id in active_games
     ):
         await ctx.respond(
-            "這個頻道已經有一場遊戲正在進行中！請先完成目前這局，或使用 `/cancel_forensic` / `/cancel_disease` / `/cancel_guess` 結束。",
+            "這個頻道已經有一場遊戲或庭審正在進行中！請先完成目前這局，或使用 `/cancel_forensic` / `/cancel_disease` / `/cancel_court` / `/cancel_guess` 結束。",
             ephemeral=True,
         )
         return
@@ -2476,7 +3230,7 @@ async def ai_provider_toggle(
     provider: str = discord.Option(
         str,
         description="選擇 AI 供應商",
-        choices=["Gemini", "Groq", "NVIDIA NIM", "Cloudflare", "OpenRouter", "OpenCode"],
+        choices=["Gemini", "Groq", "Cerebras", "NVIDIA NIM", "Cloudflare", "OpenRouter"],
     ),
     action: str = discord.Option(
         str,
@@ -2491,10 +3245,10 @@ async def ai_provider_toggle(
     key_map = {
         "Gemini": "gemini",
         "Groq": "groq",
+        "Cerebras": "cerebras",
         "NVIDIA NIM": "nvidia",
         "Cloudflare": "cloudflare",
         "OpenRouter": "openrouter",
-        "OpenCode": "opencode",
     }
     pkey = key_map[provider]
     enable = action == "啟用"
@@ -2548,11 +3302,17 @@ async def ai_status(ctx):
         models_str = "、".join(f"`{m}`" for m in s["models"][:3])
         if len(s["models"]) > 3:
             models_str += f" 等 {len(s['models'])} 顆"
+        reason_line = ""
+        if s["configured"] and s["enabled"] and s["healthy_models"] == 0:
+            cd_sec = int(s.get("cooldown_left_sec") or 0)
+            cd_str = f"{cd_sec // 60}分{cd_sec % 60}秒" if cd_sec >= 60 else f"{cd_sec}秒"
+            last_err = s.get("last_error") or "暫時異常"
+            reason_line = f"\n原因：{last_err}（預計 `{cd_str}` 後自動重試）"
         embed.add_field(
             name=f"第 {s['order']} 棒｜{badge}｜{s['label']}{baton_tag}",
             value=(
                 f"已接力：`{calls}` 次｜健康模型：`{s['healthy_models']}/{s['total_models']}`｜平均延遲：{lat_str}\n"
-                f"模型：{models_str}"
+                f"模型：{models_str}{reason_line}"
             ),
             inline=False,
         )

@@ -13,13 +13,14 @@ from . import llm
 
 DEPARTMENTS: List[str] = [
     "全部科別",
+    "外傷事故",
+    "急診外科",
     "內科",
     "心臟胸腔",
     "腸胃肝膽",
     "感染科",
     "內分泌代謝",
     "神經內科",
-    "急診外科",
     "兒科",
     "精神科",
     "其他專科",
@@ -50,11 +51,12 @@ class PatientCase:
     exam_images: Dict[str, str] = field(default_factory=dict)  # 檢查名稱 -> images.py 影像鍵值
     hints: List[str] = field(default_factory=list)  # 劉主任預備提示
     explanation: str = ""  # 結案解析
-    ems_with: Optional[str] = None  # 若為救護車急診，陪同者稱謂（如 "太太"、"同事"）
+    ems_with: Optional[str] = None  # 若為救護車急診，陪同者稱謂（如 "太太"、"同事"、"119 救護員"）
+    incident: str = ""  # 事故／急診送醫簡報（車禍、墜落、工安、燒燙傷、溺水、中毒等現場機轉）
 
     @property
     def is_ems(self) -> bool:
-        return bool(self.ems_with)
+        return bool(self.ems_with or self.incident)
 
     def vitals_report(self) -> str:
         lines = []
@@ -116,6 +118,7 @@ def _parse_case_dict(item: Dict[str, Any], index: int) -> PatientCase:
         hints=hints,
         explanation=str(item.get("explanation") or "").strip(),
         ems_with=ems_with,
+        incident=str(item.get("incident") or "").strip(),
     )
 
 
@@ -182,6 +185,11 @@ def _pick_disease_from_pool(department: str, difficulty: str) -> Optional[Dict[s
         filtered = [d for d in pool if d["department"] == department]
         if filtered:
             pool = filtered
+    elif random.random() < 0.18:
+        # 全部科別隨機派發時，約 18% 機率由救護車送來車禍／工安／意外等外傷事故傷患
+        trauma_only = [d for d in pool if d["department"] == "外傷事故"]
+        if trauma_only:
+            pool = trauma_only
     if difficulty and difficulty != "隨機":
         filtered = [d for d in pool if d["difficulty"] == difficulty]
         if filtered:
@@ -229,18 +237,30 @@ def pick_builtin_case(
 async def generate_ai_case(
     department: str = "全部科別",
     difficulty: str = "隨機",
+    *,
+    clinic_mode: str = "normal",
+    patient_role: str = "normal",
+    recent_court_context: str = "",
 ) -> PatientCase:
-    """使用 Gemma 4 動態生成一筆完整、內在一致的繁體中文隱藏病例卡。"""
-    picked = _pick_disease_from_pool(department, difficulty)
+    """使用 AI 動態生成一筆完整、內在一致的繁體中文隱藏病例卡（支援一般門診、監獄診所與法官掛號看診）。"""
+    is_prison = clinic_mode == "prison"
+    is_judge = patient_role == "judge" and not is_prison
+    if (is_prison or is_judge) and department in ("全部科別", "兒科"):
+        adult_depts = [d for d in DEPARTMENTS if d not in ("全部科別", "兒科")]
+        pick_dept = random.choice(adult_depts) if department == "全部科別" else "內科"
+    else:
+        pick_dept = department
+
+    picked = _pick_disease_from_pool(pick_dept, difficulty)
     if picked is not None:
         chosen_dept = picked["department"]
         chosen_diff = picked["difficulty"]
         target_diagnosis = picked["diagnosis"]
     else:
         chosen_dept = (
-            random.choice([d for d in DEPARTMENTS if d != "全部科別"])
-            if not department or department == "全部科別"
-            else department
+            random.choice([d for d in DEPARTMENTS if d not in ("全部科別", "兒科" if (is_prison or is_judge) else "")])
+            if not pick_dept or pick_dept == "全部科別"
+            else pick_dept
         )
         chosen_diff = (
             random.choice(["簡單", "中等", "困難"])
@@ -255,6 +275,25 @@ async def generate_ai_case(
         "困難": "臨床上容易偽裝或較少見、但有明確客觀檢查線索的進階疾病",
     }[chosen_diff]
 
+    prison_inmate_no = random.randint(1001, 9899)
+    judge_surname = random.choice(["陳", "林", "黃", "張", "李", "王", "吳", "劉", "蔡", "楊", "許", "鄭"])
+    if is_prison:
+        role_rule = (
+            f"5. 【監獄診所特別背景】此病患為正在服刑的監獄受刑人（姓名請寫成「受刑人 {prison_inmate_no}・綽號或姓名」，年齡 20-65 歲），"
+            "主訴與病史請融入監獄生活情境（例如舍房、工廠作業、放風、獄中伙食、私藏物品、情緒緊繃等），"
+            "但醫學症狀、病程與檢驗數值必須完全嚴謹真實；若為急症可由「監獄管理員」陪同（ems_with 填 \"監獄管理員\"）。"
+        )
+    elif is_judge:
+        court_hint = f"（近期審判記憶：{recent_court_context}）" if recent_court_context else ""
+        role_rule = (
+            f"5. 【特別彩蛋病患：地方法院審判長】此病患為台灣地方法院刑事庭審判長（姓名請固定寫成「{judge_surname}審判長」，年齡 42-65 歲），"
+            f"平時專門審理這家醫院的醫療糾紛案、常把亂開刀的醫師罰款或送進監獄診所{court_hint}，今天自己生病硬著頭皮來這家醫院掛號看診！"
+            "greet（主訴）必須帶著法官自稱「本席」的口吻、略微緊張又強裝鎮定地描述症狀（絕不可洩漏病名），"
+            "病史與檢驗數值則必須完全嚴謹真實；若為急症可由「書記官」或「法警」陪同（ems_with 填 \"書記官\" 或 \"法警\"）。"
+        )
+    else:
+        role_rule = ""
+
     system_prompt = (
         "你是一位台灣醫學中心的資深臨床主治醫師，負責為醫療猜病遊戲撰寫高品質、醫學嚴謹且好玩的繁體中文病例卡。\n"
         "請只輸出一個合法的 JSON 物件，不要加任何額外說明文字。\n"
@@ -262,7 +301,8 @@ async def generate_ai_case(
         "1. 全部使用台灣繁體中文與台灣常見醫療用語（如：電腦斷層、磁振造影、血液常規、攝護腺、腎臟、健檢）。\n"
         "2. 病人姓名請使用自然的台灣常見姓名，不要使用名人姓名。\n"
         "3. greet（病人進診間的第一句主訴）必須自然口語，絕不可直接說出診斷病名或太過專業的醫學術語。\n"
-        "4. 病史、生命徵象與各項檢查報告必須彼此 100% 醫學一致；異常數值請標註 ↑、↓ 或 ＊，並附合理參考值。"
+        "4. 病史、生命徵象與各項檢查報告必須彼此 100% 醫學一致；異常數值請標註 ↑、↓ 或 ＊，並附合理參考值。\n"
+        f"{role_rule}"
     )
 
     target_line = (
@@ -271,9 +311,17 @@ async def generate_ai_case(
         else ""
     )
     age_spec = (
-        "整數年齡(依該疾病實際好發年齡選擇 2-17 歲，涵蓋幼兒、國小學童或國高中青少年，勿千篇一律填 1 歲；僅嬰兒專屬疾病才填 1 歲。8 歲以下幼童請由媽媽或爸爸填在 ems_with 代答，8 歲以上可自己回答則 ems_with 填 null)"
-        if chosen_dept == "兒科"
-        else "整數年齡(18-80)"
+        "整數年齡(20-65，成人受刑人)"
+        if is_prison
+        else (
+            "整數年齡(42-65，資深審判長法官)"
+            if is_judge
+            else (
+                "整數年齡(依該疾病實際好發年齡選擇 2-17 歲，涵蓋幼兒、國小學童或國高中青少年，勿千篇一律填 1 歲；僅嬰兒專屬疾病才填 1 歲。8 歲以下幼童請由媽媽或爸爸填在 ems_with 代答，8 歲以上可自己回答則 ems_with 填 null)"
+                if chosen_dept == "兒科"
+                else "整數年齡(18-80)"
+            )
+        )
     )
     dept_extra = (
         "（兒科涵蓋 0–17 歲兒童與青少年，請嚴格依據疾病好發年齡設定合理年齡與生理生命徵象，勿一律設成 1 歲嬰兒）\n"
@@ -281,8 +329,22 @@ async def generate_ai_case(
         else (
             "（精神科病例請在理學檢查中包含精神狀態檢查 MSE，並提供排除器質性病因之正常甲狀腺／毒物篩檢／腦部影像等檢驗）\n"
             if chosen_dept == "精神科"
-            else ""
+            else (
+                "（【外傷／急診事故病例】本案必須是由真實意外事故送醫！請依主診斷設計高度寫實的台灣現場事故經過——例如機車／汽車車禍、高處墜落、工地重物壓傷、火災濃煙燒燙傷、觸電、溺水、毒蛇／虎頭蜂攻擊、熱中暑、一氧化碳／農藥／化學品意外或運動創傷——務必填寫 incident（20-45字簡述事故發生與119救護車送醫現場，不可洩漏醫學診斷名），並必填 ems_with（如「119 救護技術員」「目擊路人」「同行友人」「工地同事」「家屬」）。生命徵象、理學檢查（含外傷痕跡、意識 GCS、瞳孔／呼吸音／壓痛）與急診影像／抽血必須完全符合該創傷機轉！）\n"
+                if chosen_dept == "外傷事故"
+                else ""
+            )
         )
+    )
+    ems_field_spec = (
+        '"119 救護技術員" 或 "目擊路人" 或 "同行友人" 或 "工地同事" 或 "家屬"（外傷事故必填，不可為 null）'
+        if chosen_dept == "外傷事故"
+        else 'null 或 "陪同者稱謂(僅急診重症或意外事故時填，如太太/兒子/119 救護技術員，一般門診請填 null)"'
+    )
+    incident_field_spec = (
+        '"20-45字事故現場與救護車送醫經過（例如：騎機車於路口與貨車擦撞飛出，安全帽破裂，由 119 救護車送抵急診室；絕不可出現醫學診斷病名）"'
+        if chosen_dept == "外傷事故"
+        else 'null 或 "僅急診意外事故時填 20-40 字送醫經過，一般門診填 null"'
     )
     compact_local = llm.is_gemini_all_cooling()
     if compact_local:
@@ -309,7 +371,8 @@ async def generate_ai_case(
             '  "name": "台灣常見姓名",\n'
             '  "sex": "男 或 女",\n'
             f'  "age": {age_spec},\n'
-            '  "ems_with": null 或 "陪同者稱謂(僅急診重症時填，如太太/兒子，一般門診請填 null)",\n'
+            f'  "ems_with": {ems_field_spec},\n'
+            f'  "incident": {incident_field_spec},\n'
             '  "greet": "病人(或陪同者)進來時的第一句主訴，25-80字，不可洩漏病名",\n'
             '  "diagnosis": "標準繁體中文主診斷名稱",\n'
             '  "aliases": ["俗稱1", "常見別名", "English name", "常見縮寫"],\n'
@@ -396,6 +459,13 @@ async def generate_ai_case(
     else:
         ems_with = None
 
+    raw_incident = data.get("incident")
+    incident_str = str(raw_incident).strip() if isinstance(raw_incident, str) and raw_incident.strip() else ""
+    if incident_str.lower() in ("null", "none", "無"):
+        incident_str = ""
+    if chosen_dept == "外傷事故" and not ems_with:
+        ems_with = "119 救護技術員"
+
     try:
         age = max(0, min(110, int(data.get("age") if data.get("age") is not None else (9 if chosen_dept == "兒科" else 35))))
     except (TypeError, ValueError):
@@ -405,12 +475,31 @@ async def generate_ai_case(
     if sex not in ("男", "女"):
         sex = "男" if "男" in sex else "女"
 
+    raw_name = str(data.get("name") or "").strip()
+    if is_judge:
+        if not raw_name or ("審判長" not in raw_name and "法官" not in raw_name):
+            final_name = f"{judge_surname}審判長"
+        else:
+            final_name = raw_name
+    elif is_prison:
+        final_name = raw_name or f"受刑人 {prison_inmate_no}・阿龍"
+    else:
+        final_name = raw_name or "陳小明"
+
     return PatientCase(
-        case_no=f"AI-{random.randint(1000, 9999)}",
-        source="ai",
+        case_no=(
+            f"PRISON-{random.randint(1000, 9999)}"
+            if is_prison
+            else (
+                f"JUDGE-{random.randint(1000, 9999)}"
+                if is_judge
+                else f"AI-{random.randint(1000, 9999)}"
+            )
+        ),
+        source="prison" if is_prison else ("judge" if is_judge else "ai"),
         department=chosen_dept,
         difficulty=chosen_diff,
-        name=str(data.get("name") or "陳小明").strip(),
+        name=final_name,
         sex=sex,
         age=age,
         greet=greet,
@@ -422,4 +511,5 @@ async def generate_ai_case(
         hints=hints,
         explanation=str(data.get("explanation") or f"本病例正確診斷為 **{diagnosis}**。").strip(),
         ems_with=ems_with,
+        incident=incident_str,
     )

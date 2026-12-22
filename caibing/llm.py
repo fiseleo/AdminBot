@@ -58,30 +58,29 @@ DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_OPENROUTER_MODELS = (
     "openrouter/free",
 )
-DEFAULT_OPENCODE_BASE_URL = "https://opencode.ai/inference/openai/v1"
-DEFAULT_OPENCODE_MODELS = (
-    "deepseek-v4.1-flash-free",
-    "nemotron-3.5-lightning-free",
-    "flint-v1.1-free",
+DEFAULT_CEREBRAS_BASE_URL = "https://api.cerebras.ai/v1"
+DEFAULT_CEREBRAS_MODELS = (
+    "qwen-3.8-27b",
+    "gpt-oss-120b",
 )
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
-CLOUD_PROVIDERS = ("groq", "nvidia", "openrouter", "gemini", "cloudflare", "opencode")
+CLOUD_PROVIDERS = ("groq", "cerebras", "nvidia", "openrouter", "gemini", "cloudflare")
 PROVIDER_LABELS: Dict[str, str] = {
     "groq": "Groq",
+    "cerebras": "Cerebras",
     "nvidia": "NVIDIA NIM",
     "openrouter": "OpenRouter",
     "gemini": "Gemini",
     "cloudflare": "Cloudflare Workers AI",
-    "opencode": "OpenCode",
 }
 _DEFAULT_POOL_LATENCY: Dict[str, float] = {
     "pool:groq": 0.5,
+    "pool:cerebras": 0.4,
     "pool:nvidia": 1.4,
     "pool:openrouter": 1.6,
     "pool:gemini": 1.8,
     "pool:cloudflare": 2.0,
-    "pool:opencode": 2.2,
 }
 # 輪流接力（Round-Robin）棒次游標與各家接力次數統計
 _RELAY_CURSOR: int = 0
@@ -90,7 +89,7 @@ _LAST_PROVIDER_USED: str = ""
 
 
 def get_relay_order() -> List[str]:
-    """回傳目前的雲端接力棒次順序（預設依速度：Groq → NVIDIA NIM → OpenRouter → Gemini → Cloudflare → OpenCode）。"""
+    """回傳目前的雲端接力棒次順序（預設依速度：Groq → Cerebras → NVIDIA NIM → OpenRouter → Gemini → Cloudflare）。"""
     raw = os.environ.get("AI_RELAY_ORDER", "").strip()
     if raw:
         custom = [p.strip().lower() for p in raw.split(",") if p.strip().lower() in CLOUD_PROVIDERS]
@@ -101,10 +100,12 @@ def get_relay_order() -> List[str]:
             return custom
     return list(CLOUD_PROVIDERS)
 
-# 模型異常冷卻時間（秒）：503 暫停 5 分鐘、RPM 429 暫停 2 分鐘、每日 RPD 429 暫停 30 分鐘
-MODEL_COOLDOWN_SECONDS = 300.0
+# 模型異常冷卻時間（秒）：503 暫停 3 分鐘、逾時暫停 1 分鐘、RPM 429 暫停 2 分鐘、每日 RPD 429 暫停 30 分鐘
+MODEL_COOLDOWN_SECONDS = 180.0
+TIMEOUT_COOLDOWN_SECONDS = 60.0
 DAILY_QUOTA_COOLDOWN_SECONDS = 1800.0
 _MODEL_COOLDOWN_UNTIL: Dict[str, float] = {}
+_PROVIDER_LAST_ERROR: Dict[str, str] = {}
 # 各雲端通道滾動延遲（秒），用於自動讓目前較快的通道先發車
 _ROUTE_EWMA_LATENCY: Dict[str, float] = {}
 
@@ -201,12 +202,12 @@ def get_llm_config() -> Dict[str, Any]:
     openrouter_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
     openrouter_models = _parse_model_list("OPENROUTER_MODELS", DEFAULT_OPENROUTER_MODELS)
 
-    opencode_key = os.environ.get("OPENCODE_API_KEY", "").strip()
-    opencode_base = (
-        os.environ.get("OPENCODE_BASE_URL", "").strip()
-        or DEFAULT_OPENCODE_BASE_URL
+    cerebras_key = os.environ.get("CEREBRAS_API_KEY", "").strip()
+    cerebras_base = (
+        os.environ.get("CEREBRAS_BASE_URL", "").strip()
+        or DEFAULT_CEREBRAS_BASE_URL
     ).rstrip("/")
-    opencode_models = _parse_model_list("OPENCODE_MODELS", DEFAULT_OPENCODE_MODELS)
+    cerebras_models = _parse_model_list("CEREBRAS_MODELS", DEFAULT_CEREBRAS_MODELS)
 
     openai_key = os.environ.get("OPENAI_API_KEY", "").strip()
     openai_base = (
@@ -227,8 +228,8 @@ def get_llm_config() -> Dict[str, Any]:
             provider = "cloudflare"
         elif openrouter_key:
             provider = "openrouter"
-        elif opencode_key:
-            provider = "opencode"
+        elif cerebras_key:
+            provider = "cerebras"
         elif openai_key:
             provider = "openai"
         else:
@@ -245,8 +246,8 @@ def get_llm_config() -> Dict[str, Any]:
             model = cf_models[0]
         elif provider == "openrouter":
             model = openrouter_models[0]
-        elif provider == "opencode":
-            model = opencode_models[0]
+        elif provider == "cerebras":
+            model = cerebras_models[0]
         else:
             model = DEFAULT_OPENAI_MODEL
 
@@ -278,9 +279,9 @@ def get_llm_config() -> Dict[str, Any]:
         "openrouter_key": openrouter_key,
         "openrouter_base": DEFAULT_OPENROUTER_BASE_URL,
         "openrouter_models": openrouter_models,
-        "opencode_key": opencode_key,
-        "opencode_base": opencode_base,
-        "opencode_models": opencode_models,
+        "cerebras_key": cerebras_key,
+        "cerebras_base": cerebras_base,
+        "cerebras_models": cerebras_models,
         "openai_key": openai_key,
         "openai_base": openai_base,
     }
@@ -297,8 +298,8 @@ def _provider_has_credentials(cfg: Dict[str, Any], name: str) -> bool:
         return bool(cfg["cloudflare_key"] and cfg["cloudflare_account"])
     if name == "openrouter":
         return bool(cfg["openrouter_key"])
-    if name == "opencode":
-        return bool(cfg["opencode_key"])
+    if name == "cerebras":
+        return bool(cfg["cerebras_key"])
     return False
 
 
@@ -339,7 +340,7 @@ def get_providers_status() -> List[Dict[str, Any]]:
         elif cand == "cloudflare" and _has_any_healthy_model([f"cloudflare:{m}" for m in cfg["cloudflare_models"]]):
             next_baton = cand
             break
-        elif cand == "opencode" and _has_any_healthy_model([f"opencode:{m}" for m in cfg["opencode_models"]]):
+        elif cand == "cerebras" and _has_any_healthy_model([f"cerebras:{m}" for m in cfg["cerebras_models"]]):
             next_baton = cand
             break
 
@@ -358,14 +359,19 @@ def get_providers_status() -> List[Dict[str, Any]]:
         elif name == "cloudflare":
             models = cfg["cloudflare_models"]
             cooldown_keys = [f"cloudflare:{m}" for m in models]
-        elif name == "opencode":
-            models = cfg["opencode_models"]
-            cooldown_keys = [f"opencode:{m}" for m in models]
+        elif name == "cerebras":
+            models = cfg["cerebras_models"]
+            cooldown_keys = [f"cerebras:{m}" for m in models]
         else:
             models = cfg["openrouter_models"]
             cooldown_keys = [f"openrouter:{m}" for m in models]
 
         healthy_cnt = sum(1 for k in cooldown_keys if _MODEL_COOLDOWN_UNTIL.get(k, 0.0) <= now)
+        # 若全數冷卻中，計算最快恢復剩餘秒數
+        soonest_wait = 0
+        if healthy_cnt == 0 and cooldown_keys:
+            rem = min(max(0.0, _MODEL_COOLDOWN_UNTIL.get(k, 0.0) - now) for k in cooldown_keys)
+            soonest_wait = int(rem)
         ewma = _ROUTE_EWMA_LATENCY.get(f"pool:{name}")
         items.append(
             {
@@ -381,6 +387,8 @@ def get_providers_status() -> List[Dict[str, Any]]:
                 "calls": _PROVIDER_CALL_COUNTS.get(name, 0),
                 "is_next": name == next_baton,
                 "is_last": name == _LAST_PROVIDER_USED,
+                "cooldown_left_sec": soonest_wait,
+                "last_error": _PROVIDER_LAST_ERROR.get(name, ""),
             }
         )
     return items
@@ -402,8 +410,8 @@ def is_gemini_all_cooling() -> bool:
         cloud_keys.extend(f"cloudflare:{m}" for m in cfg["cloudflare_models"])
     if cfg["openrouter_key"] and "openrouter" not in disabled:
         cloud_keys.extend(f"openrouter:{m}" for m in cfg["openrouter_models"])
-    if cfg["opencode_key"] and "opencode" not in disabled:
-        cloud_keys.extend(f"opencode:{m}" for m in cfg["opencode_models"])
+    if cfg["cerebras_key"] and "cerebras" not in disabled:
+        cloud_keys.extend(f"cerebras:{m}" for m in cfg["cerebras_models"])
     if not cloud_keys:
         return False
     return not _has_any_healthy_model(cloud_keys)
@@ -765,6 +773,9 @@ async def _call_openai_compat(
             if "chat_template_kwargs" in body:
                 body.pop("chat_template_kwargs", None)
                 continue
+            if "disable_reasoning" in body:
+                body.pop("disable_reasoning", None)
+                continue
             if "reasoning_effort" in body:
                 body.pop("reasoning_effort", None)
                 continue
@@ -776,12 +787,19 @@ async def _call_openai_compat(
                 continue
 
         if resp.status_code == 429:
-            err_txt = resp.text[:200]
+            err_txt = resp.text[:260]
+            err_low = err_txt.lower()
             if not fast_fail and attempt == 0:
                 await asyncio.sleep(1.5)
                 continue
-            if "freeusagelimit" in err_txt.lower() or "per day" in err_txt.lower() or "daily" in err_txt.lower():
-                raise LLMError(f"AI 單日／免費額度已達上限（HTTP 429）：{err_txt[:120]}")
+            if (
+                "freeusagelimit" in err_low
+                or "10,000 neurons" in err_low
+                or "daily free allocation" in err_low
+            ):
+                raise LLMError(f"帳號單日免費額度已用完（HTTP 429）：{err_txt[:120]}")
+            if "per day" in err_low or "(rpd)" in err_low or "daily" in err_low:
+                raise LLMError(f"模型單日額度已用完（HTTP 429）：{err_txt[:120]}")
             raise LLMError("目前免費 AI 額度忙碌中（速率限制 429），請稍候幾秒再試。")
 
         if resp.status_code in (401, 403):
@@ -891,6 +909,8 @@ async def _call_openai_pool(
     ordered_keys = _order_candidate_models([f"{prefix}{m}" for m in raw_candidates])
     candidates = [k[len(prefix):] for k in ordered_keys]
 
+    status_name = "nvidia" if provider_tag == "nim" else provider_tag
+
     async def _invoke_one(cur_model: str, req_timeout: float) -> str:
         cooldown_key = f"{prefix}{cur_model}"
         t0 = time.monotonic()
@@ -912,32 +932,43 @@ async def _call_openai_pool(
                 fast_fail=True,
             )
             _MODEL_COOLDOWN_UNTIL.pop(cooldown_key, None)
+            _PROVIDER_LAST_ERROR.pop(status_name, None)
             _record_route_latency(cooldown_key, time.monotonic() - t0)
             return res
         except LLMError as exc:
             msg = str(exc)
-            if "單日／免費額度" in msg or "401" in msg or "403" in msg or "402" in msg:
-                # 整家帳號級別上限／權限錯誤，直接冷卻此供應商所有模型避免連續撞牆
+            if "帳號單日免費額度" in msg or "401" in msg or "403" in msg or "402" in msg:
+                # 整家帳號級別額度／權限錯誤，才冷卻此供應商所有模型
+                _PROVIDER_LAST_ERROR[status_name] = "帳號今日免費額度已用完（等每日重置）" if "429" in msg else msg[:60]
                 for m in raw_candidates:
                     _mark_model_cooldown(f"{prefix}{m}", DAILY_QUOTA_COOLDOWN_SECONDS)
+            elif "模型單日額度" in msg:
+                # 單一模型 RPD 用滿（如 Groq 單模型 100 RPD），僅冷卻該模型並立刻換同家下一顆！
+                _PROVIDER_LAST_ERROR[status_name] = f"{cur_model} 今日額度已滿"
+                _mark_model_cooldown(cooldown_key, DAILY_QUOTA_COOLDOWN_SECONDS)
             elif "429" in msg or "速率限制" in msg:
-                _mark_model_cooldown(cooldown_key, 120.0)
+                _PROVIDER_LAST_ERROR[status_name] = "暫時觸發速率限制 (429)"
+                _mark_model_cooldown(cooldown_key, 90.0)
+            elif "逾時" in msg:
+                _PROVIDER_LAST_ERROR[status_name] = "暫時回應逾時"
+                _mark_model_cooldown(cooldown_key, TIMEOUT_COOLDOWN_SECONDS)
             else:
+                _PROVIDER_LAST_ERROR[status_name] = msg[:60]
                 _mark_model_cooldown(cooldown_key, MODEL_COOLDOWN_SECONDS)
             raise
 
-    # 單發依序接力（不並發雙發浪費額度），遇到單顆 429/5xx 立即換下一顆或交棒給下一家供應商
+    # 單發依序接力（不並發雙發浪費額度），遇到單顆 429/5xx 立即換同家下一顆，全數不可用再交棒給下一家供應商
     last_error = f"{provider_tag} 服務暫時忙碌，請稍後再試。"
     for idx, cur_model in enumerate(candidates):
         if not _has_any_healthy_model([f"{prefix}{cur_model}"]) and idx > 0:
             continue
         has_next = idx + 1 < len(candidates)
-        per_model_timeout = min(timeout, 12.0 if max_tokens > 600 else 7.0)
+        per_model_timeout = min(timeout, 18.0 if max_tokens > 600 else 10.0)
         try:
             return await _invoke_one(cur_model, per_model_timeout)
         except LLMError as exc:
             last_error = str(exc)
-            if "單日／免費額度" in last_error or "401" in last_error or "403" in last_error:
+            if "帳號單日免費額度" in last_error or "401" in last_error or "403" in last_error:
                 raise LLMError(last_error) from exc
             if has_next:
                 continue
@@ -1179,30 +1210,38 @@ async def chat_completion(
             _try_openrouter,
         )
 
-    if cfg["opencode_key"] and "opencode" not in disabled:
-        async def _try_opencode() -> str:
+    if cfg["cerebras_key"] and "cerebras" not in disabled:
+        def _cerebras_extra_body(cur_model: str) -> Dict[str, Any]:
+            ml = cur_model.lower()
+            if "qwen" in ml:
+                return {"disable_reasoning": True}
+            if "gpt-oss" in ml:
+                return {"reasoning_effort": "low"}
+            return {}
+
+        async def _try_cerebras() -> str:
             t0 = time.monotonic()
             res = await _call_openai_pool(
                 messages,
-                provider_tag="opencode",
+                provider_tag="cerebras",
                 system_prompt=system_prompt,
-                models=cfg["opencode_models"],
-                api_key=cfg["opencode_key"],
-                base_url=cfg["opencode_base"],
+                models=cfg["cerebras_models"],
+                api_key=cfg["cerebras_key"],
+                base_url=cfg["cerebras_base"],
                 temperature=temperature,
                 max_tokens=max_tokens,
                 json_mode=json_mode,
-                timeout=min(timeout, 18.0 if max_tokens > 600 else 10.0),
+                timeout=min(timeout, 16.0 if max_tokens > 600 else 8.0),
                 disable_thinking_kwargs=False,
-                extra_body_fn=lambda _m: {"reasoning_effort": "low"},
+                extra_body_fn=_cerebras_extra_body,
             )
-            _record_route_latency("pool:opencode", time.monotonic() - t0)
+            _record_route_latency("pool:cerebras", time.monotonic() - t0)
             return res
 
         _register_pool(
-            "opencode",
-            _has_any_healthy_model([f"opencode:{m}" for m in cfg["opencode_models"]]),
-            _try_opencode,
+            "cerebras",
+            _has_any_healthy_model([f"cerebras:{m}" for m in cfg["cerebras_models"]]),
+            _try_cerebras,
         )
 
     if not active_pools and not cooling_pools and not (cfg["gemini_key"] and slow_gemma and "gemini" not in disabled) and not cfg["openai_key"]:

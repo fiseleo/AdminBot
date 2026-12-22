@@ -2523,5 +2523,215 @@
     "diagnosis": "兒童急性闌尾炎",
     "department": "兒科",
     "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "外傷性氣胸",
+    "department": "外傷事故",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "腦震盪",
+    "department": "外傷事故",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "多發性肋骨骨折",
+    "department": "外傷事故",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "遠端橈骨骨折",
+    "department": "外傷事故",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "開放性脛骨骨折",
+    "department": "外傷事故",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "創傷性血胸",
+    "department": "外傷事故",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "外傷性脾臟破裂",
+    "department": "外傷事故",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "外傷性肝臟撕裂傷",
+    "department": "外傷事故",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "骨盆骨折併出血性休克",
+    "department": "外傷事故",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "硬腦膜外血腫",
+    "department": "外傷事故",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "急性硬腦膜下血腫",
+    "department": "外傷事故",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "頸椎骨折併脊髓損傷",
+    "department": "外傷事故",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "眼眶底爆裂性骨折",
+    "department": "外傷事故",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "外傷性腎臟撕裂傷",
+    "department": "外傷事故",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "股骨幹骨折併脂肪栓塞症候群",
+    "department": "外傷事故",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "外傷性主動脈破裂",
+    "department": "外傷事故",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "外傷性心包填塞",
+    "department": "外傷事故",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "創傷性橫膈膜破裂",
+    "department": "外傷事故",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "腸繫膜撕裂傷併腹腔內出血",
+    "department": "外傷事故",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "創傷性氣管支氣管斷裂",
+    "department": "外傷事故",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "鈍性頸動脈剝離",
+    "department": "外傷事故",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "深度燒燙傷併吸入性嗆傷",
+    "department": "外傷事故",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "化學性眼部灼傷",
+    "department": "外傷事故",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "急性腔室症候群",
+    "department": "外傷事故",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "壓碎症候群併橫紋肌溶解症",
+    "department": "外傷事故",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "高壓電擊傷併心肌損傷",
+    "department": "外傷事故",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "高處墜落腰椎爆裂性骨折",
+    "department": "外傷事故",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "創傷性顱底骨折",
+    "department": "外傷事故",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "瀰漫性軸索損傷",
+    "department": "外傷事故",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "氫氟酸化學灼傷併低血鈣",
+    "department": "外傷事故",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "急性一氧化碳中毒",
+    "department": "外傷事故",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "熱中暑",
+    "department": "外傷事故",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "異物氣道梗塞",
+    "department": "外傷事故",
+    "difficulty": "簡單"
+  },
+  {
+    "diagnosis": "溺水併吸入性肺水腫",
+    "department": "外傷事故",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "嚴重失溫症",
+    "department": "外傷事故",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "虎頭蜂螫傷併過敏性休克",
+    "department": "外傷事故",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "出血性毒蛇咬傷（龜殼花／百步蛇）",
+    "department": "外傷事故",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "神經性毒蛇咬傷（雨傘節）",
+    "department": "外傷事故",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "強鹼誤食併腐蝕性食道炎",
+    "department": "外傷事故",
+    "difficulty": "中等"
+  },
+  {
+    "diagnosis": "減壓症（潛水夫病）",
+    "department": "外傷事故",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "高山肺水腫",
+    "department": "外傷事故",
+    "difficulty": "困難"
+  },
+  {
+    "diagnosis": "氰化物煙霧吸入中毒",
+    "department": "外傷事故",
+    "difficulty": "困難"
   }
 ]
